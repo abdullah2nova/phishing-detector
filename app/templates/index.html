@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PhishGuard AI API</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <main>
+    <h1>🛡️ PhishGuard AI</h1>
+    <p>Explainable phishing &amp; social-engineering detection API.</p>
+
+    <h2>Endpoints</h2>
+    <table>
+      <tr><td><code>POST</code></td><td><code>/api/analyze</code></td><td>Analyze a message: <code>{"message": "..."}</code></td></tr>
+      <tr><td><code>POST</code></td><td><code>/api/url-check</code></td><td>Analyze a single URL: <code>{"url": "..."}</code></td></tr>
+      <tr><td><code>GET</code></td><td><code>/api/history?limit=50</code></td><td>Recent analyses</td></tr>
+      <tr><td><code>GET</code></td><td><code>/api/stats</code></td><td>Aggregate stats</td></tr>
+    </table>
+
+    <p class="note">This is a screening aid, not a verdict. See the README for architecture notes and limitations.</p>
+  </main>
+</body>
+</html>

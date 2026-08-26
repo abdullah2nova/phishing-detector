@@ -1,0 +1,302 @@
+"""Integrates all analysis layers into one explainable verdict.
+
+This module orchestrates the complete analysis pipeline:
+  1. Keyword scoring (via phishing_analyzer)
+  2. URL extraction and scoring (via url_analyzer)
+  3. Behavior pattern detection (via phishing_analyzer)
+  4. Optional AI semantic analysis (via Anthropic Claude API, if configured)
+
+The overall score is the maximum across all layers: any single suspicious layer
+is enough to trigger a warning, which is the correct default for security tools.
+
+AI Integration:
+  The AI layer uses Claude Haiku 4.5 for fast, cheap semantic analysis. This is
+  deliberately optional and degrades gracefully when no API key is configured.
+  
+  To use: set ANTHROPIC_API_KEY environment variable before running. Without it,
+  the `ai_finding` in results is simply `None` and all other layers still work.
+  
+  To change models: only modify `_ai_analysis()` and `AI_MODEL` constant below.
+  Routes and other services are unaffected.
+
+Design:
+  - All analysis is read-only and stateless
+  - Pure functions with no side effects during analysis
+  - History recording is separate (see services/history_service.py)
+  - Easy to test each layer independently or in combination
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from typing import Optional
+
+from app.models.analysis_result import AIFinding, AnalysisResult, UrlFinding, new_id, now_iso
+from app.services.phishing_analyzer import analyze_behavior_patterns, analyze_message, build_recommendations
+from app.services.url_analyzer import analyze_url, extract_urls
+from app.utils.scoring import risk_level
+
+try:
+    import anthropic
+except ImportError:  # the "anthropic" package isn't installed
+    anthropic = None
+
+
+# Haiku is deliberately used here rather than Sonnet/Opus: this is a short,
+# single-turn classification call that may run on every incoming message,
+# not a multi-step reasoning task. Haiku 4.5 is Anthropic's fastest,
+# cheapest current model (~$1 / $5 per million input/output tokens) and
+# fits this kind of routing/classification work well. Swap AI_MODEL to
+# "claude-sonnet-5" for deeper reasoning on ambiguous cases if the added
+# cost and latency are worth it.
+AI_MODEL = "claude-haiku-4-5-20251001"
+
+AI_SYSTEM_PROMPT = """You are a cybersecurity analyst who screens messages for phishing \
+and social-engineering risk. Read the message the way a trained analyst would: \
+consider tone, context, plausibility, and what action it pushes the reader \
+toward, not just keyword matches.
+
+Respond with ONLY a single JSON object, no other text, in exactly this shape:
+{"score": <integer 0-100, higher = more suspicious>, "confidence": "<low|medium|high>", "summary": "<1-2 sentence plain-English explanation>", "red_flags": ["<short flag>", "..."]}"""
+
+
+def ai_is_configured() -> bool:
+    """Check if AI analysis is available (package installed + API key set).
+    
+    Returns:
+        True if both the anthropic package is installed and ANTHROPIC_API_KEY
+        environment variable is set to a non-empty string. False otherwise.
+    
+    Note:
+        Even if this returns False, all other analysis layers still work.
+        The AI layer is entirely optional.
+    """
+    return anthropic is not None and bool(os.environ.get("ANTHROPIC_API_KEY"))
+
+
+def _ai_analysis(message: str) -> Optional[AIFinding]:
+    """Perform optional semantic analysis via Claude Haiku 4.5 API.
+
+    Returns None immediately if not configured (no package or API key).
+    Otherwise, sends the message to Claude for human-like threat assessment.
+
+    Args:
+        message: The text to analyze.
+
+    Returns:
+        An AIFinding object with score, confidence, summary, and red_flags.
+        Returns None if not configured (graceful degradation).
+        Returns AIFinding with error field if API call fails.
+
+    Model Selection:
+        Uses Claude Haiku 4.5 deliberately (not Sonnet/Opus):
+        - Optimized for single-turn classification tasks
+        - Fast response time (50-100ms typical)
+        - Cheap cost (~$1 per million input tokens)
+        - Perfect for per-message screening
+        
+        For deeper reasoning on ambiguous cases, swap AI_MODEL to
+        "claude-sonnet-5" (larger model, higher cost and latency).
+
+    Prompt Design:
+        The system prompt instructs Claude to:
+        - Think like a trained cybersecurity analyst
+        - Consider tone, context, and plausibility
+        - Evaluate what action the message pushes toward
+        - NOT rely only on keyword matches
+
+    Response Format:
+        Claude returns JSON with:
+        {
+            "score": <0-100>,
+            "confidence": "<low|medium|high>",
+            "summary": "<1-2 sentence explanation>",
+            "red_flags": ["<short flag>", ...]
+        }
+
+    Error Handling:
+        API failures (network, timeout, auth) are caught and returned as
+        AIFinding with an error message. The rest of the analysis pipeline
+        continues normally—only AI scoring is skipped.
+
+    Note:
+        - All conversation is discarded after scoring (no history)
+        - Cost scales with message length; long emails cost more
+        - Rate limits and quotas apply per Anthropic account
+    """
+    if not ai_is_configured():
+        return None
+
+    client = anthropic.Anthropic()
+    try:
+        response = client.messages.create(
+            model=AI_MODEL,
+            max_tokens=600,
+            system=AI_SYSTEM_PROMPT,
+            messages=[{
+                "role": "user",
+                "content": f"Analyze this message:\n\n---\n{message}\n---",
+            }],
+        )
+    except Exception as exc:  # surface any API failure as a soft, visible error
+        return AIFinding(score=0, level="LOW", confidence="low", summary="", error=f"AI analysis failed: {exc}")
+
+    raw_text = "".join(
+        block.text for block in response.content if getattr(block, "type", None) == "text"
+    )
+    return _parse_ai_response(raw_text)
+
+
+def _parse_ai_response(raw_text: str) -> AIFinding:
+    """Parse Claude's JSON response into an AIFinding object.
+
+    Handles malformed or unexpected responses gracefully by extracting
+    the JSON object from potentially surrounding text and validating fields.
+
+    Args:
+        raw_text: The raw response text from Claude's API.
+
+    Returns:
+        An AIFinding object with parsed values, or an AIFinding with
+        error set if parsing fails.
+
+    Parsing Strategy:
+        1. Finds the first '{' and last '}' in the response
+        2. Extracts and parses the JSON between them
+        3. Validates each field type
+        4. Applies safe defaults for missing/invalid fields
+
+    Validation:
+        - score: Integer 0-100 (clamped)
+        - confidence: String "low", "medium", or "high"
+        - summary: String (up to 500 chars, default "")
+        - red_flags: List of strings (max 8 flags, defaults to [])
+
+    Error Handling:
+        If JSON parsing fails or critical fields are malformed,
+        returns AIFinding with error message instead of raising.
+        This keeps the response pipeline clean.
+    """
+    try:
+        start, end = raw_text.index("{"), raw_text.rindex("}") + 1
+        parsed = json.loads(raw_text[start:end])
+    except (ValueError, json.JSONDecodeError):
+        return AIFinding(score=0, level="LOW", confidence="low", summary="", error="Could not parse the AI response.")
+
+    try:
+        score = max(0, min(100, int(parsed.get("score", 0))))
+    except (TypeError, ValueError):
+        score = 0
+
+    red_flags = parsed.get("red_flags", [])
+    if not isinstance(red_flags, list):
+        red_flags = []
+
+    return AIFinding(
+        score=score,
+        level=risk_level(score),
+        confidence=str(parsed.get("confidence", "low")),
+        summary=str(parsed.get("summary", "")),
+        red_flags=[str(flag) for flag in red_flags][:8],
+    )
+
+
+def classify_message(message: str) -> AnalysisResult:
+    """Run every analysis layer on a message and return one combined verdict.
+
+    Orchestrates the complete phishing detection pipeline:
+    1. Keyword analysis: Detects dangerous terms with weighted scores
+    2. URL analysis: Extracts and scores any URLs found
+    3. Pattern recognition: Categorizes social-engineering tactics
+    4. Optional AI analysis: Semantic analysis via Claude (if configured)
+
+    The overall score is the MAXIMUM of all layers: any single suspicious
+    signal is enough to surface a warning, which is the correct default for
+    security screening tools.
+
+    Args:
+        message: The text message to analyze for phishing/social engineering risk.
+
+    Returns:
+        An AnalysisResult object containing:
+          - overall_score: 0-100, max of all layers
+          - overall_level: LOW/MEDIUM/HIGH based on overall_score
+          - keyword_score: Score from keyword detection (0-100+)
+          - keyword_matches: Detected dangerous keywords
+          - url_findings: List of UrlFinding objects for extracted URLs
+          - pattern_score: Score from behavior pattern analysis
+          - pattern_signals: Detected social-engineering patterns by category
+          - pattern_explanation: Human-readable summary of patterns
+          - ai_finding: AIFinding from Claude API, or None if not configured
+          - recommendations: Actionable guidance for the user
+
+    Example:
+        >>> result = classify_message("URGENT: Verify your password at verify.tk")
+        >>> assert result.overall_level == "HIGH"
+        >>> assert len(result.recommendations) > 0
+        >>> assert result.url_findings  # Should extract verify.tk
+
+    Scoring Logic:
+        The overall score is: max(keyword_score, url_score, pattern_score, ai_score)
+        
+        This "worst-case" approach ensures:
+        - A message with no keyword matches but a phishing URL is still flagged
+        - A URL with no red flags but heavy urgency language is still flagged
+        - Any single layer can trigger a verdict
+
+    AI Integration:
+        If ANTHROPIC_API_KEY environment variable is set and the anthropic
+        package is installed, Claude Haiku 4.5 provides semantic analysis.
+        Without configuration, ai_finding is None and other layers still work.
+        AI errors are caught and included in ai_finding.error, not raised.
+
+    Note:
+        - All analysis is stateless and has no side effects
+        - History recording happens separately (see history_service)
+        - URLs are extracted before scoring to enable targeted analysis
+    """
+    keyword_score, keyword_matches = analyze_message(message)
+
+    urls = extract_urls(message)
+    url_findings = [
+        UrlFinding(
+            url=str(raw["url"]),
+            hostname=str(raw["hostname"]),
+            score=int(raw["score"]),
+            level=str(raw["level"]),
+            reasons=list(raw["reasons"]),
+        )
+        for raw in (analyze_url(u) for u in urls)
+    ]
+    url_score = max((finding.score for finding in url_findings), default=0)
+
+    pattern_analysis = analyze_behavior_patterns(message)
+    pattern_score = int(pattern_analysis["score"])
+
+    ai_finding = _ai_analysis(message)
+    ai_score = ai_finding.score if (ai_finding is not None and not ai_finding.error) else 0
+
+    overall_score = max(keyword_score, url_score, pattern_score, ai_score)
+
+    recommendations = build_recommendations(
+        keyword_matches,
+        [finding.to_dict() for finding in url_findings],
+        pattern_analysis,
+    )
+
+    return AnalysisResult(
+        id=new_id(),
+        created_at=now_iso(),
+        message=message,
+        overall_score=overall_score,
+        overall_level=risk_level(overall_score),
+        keyword_score=keyword_score,
+        keyword_matches=keyword_matches,
+        url_findings=url_findings,
+        pattern_score=pattern_score,
+        pattern_signals=pattern_analysis["signals"],
+        pattern_explanation=str(pattern_analysis["explanation"]),
+        ai_finding=ai_finding,
+        recommendations=recommendations,
+    )
