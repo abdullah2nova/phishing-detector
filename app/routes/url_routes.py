@@ -2,27 +2,26 @@
 
 from __future__ import annotations
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 
-from app.models.analysis_result import UrlFinding
-from app.services.url_analyzer import analyze_url
-from app.utils.validators import require_string_field
+from app.services.url_intelligence import UrlAnalysisEngine
+from app.utils.validators import require_json_object, require_string_field, validate_url_input
 
 url_bp = Blueprint("url_check", __name__)
+url_engine = UrlAnalysisEngine()
 
 
 @url_bp.route("/api/url-check", methods=["POST"])
 def url_check_route():
-    payload = request.get_json(silent=True) or {}
-    url = require_string_field(payload, "url")
-
-    raw = analyze_url(url)
-    finding = UrlFinding(
-        url=str(raw["url"]),
-        hostname=str(raw["hostname"]),
-        score=int(raw["score"]),
-        level=str(raw["level"]),
-        reasons=list(raw["reasons"]),
+    if not request.is_json:
+        payload = None
+    else:
+        payload = request.get_json(silent=True)
+    url = require_string_field(
+        require_json_object(payload),
+        "url",
+        max_length=current_app.config["MAX_URL_LENGTH"],
     )
+    url = validate_url_input(url)
 
-    return jsonify(finding.to_dict()), 200
+    return jsonify(url_engine.analyze(url).to_dict()), 200

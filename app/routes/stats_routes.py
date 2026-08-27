@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from flask import Blueprint, jsonify
+from flask import Blueprint, abort, current_app, jsonify
 
-from app.services.history_service import history_store
+from app.services.history_service import get_history_store
 
 stats_bp = Blueprint("stats", __name__)
 
 
 @stats_bp.route("/api/stats", methods=["GET"])
 def stats_route():
-    return jsonify(history_store.stats()), 200
+    if not current_app.config["ENABLE_HISTORY_ENDPOINTS"]:
+        abort(404)
+    return jsonify(get_history_store().stats()), 200

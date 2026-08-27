@@ -27,20 +27,63 @@ def now_iso() -> str:
 
 
 @dataclass
+class ThreatSignal:
+    """One deterministic, explainable indicator used by the URL risk engine."""
+
+    type: str
+    severity: str
+    weight: int
+    confidence: str
+    title: str
+    description: str
+    evidence: str
+    source: str = "local_heuristic"
+
+    def to_dict(self) -> dict:
+        return {
+            "type": self.type,
+            "severity": self.severity,
+            "weight": self.weight,
+            "confidence": self.confidence,
+            "title": self.title,
+            "description": self.description,
+            "evidence": self.evidence,
+            "source": self.source,
+        }
+
+
+@dataclass
 class UrlFinding:
     url: str
     hostname: str
     score: int
     level: str
     reasons: list[str] = field(default_factory=list)
+    normalized_url: str | None = None
+    classification: str = "UNKNOWN"
+    confidence: str = "unknown"
+    signals: list[ThreatSignal] = field(default_factory=list)
+    features: dict[str, object] = field(default_factory=dict)
+    explanation: str = ""
+    recommendation: str = ""
+    analysis_version: str = "url-rules-v2"
 
     def to_dict(self) -> dict:
         return {
             "url": self.url,
+            "original_url": self.url,
+            "normalized_url": self.normalized_url,
             "hostname": self.hostname,
             "score": self.score,
             "level": self.level,
             "reasons": self.reasons,
+            "classification": self.classification,
+            "confidence": self.confidence,
+            "signals": [signal.to_dict() for signal in self.signals],
+            "features": self.features,
+            "explanation": self.explanation,
+            "recommendation": self.recommendation,
+            "analysis_version": self.analysis_version,
         }
 
 
@@ -79,6 +122,7 @@ class AnalysisResult:
     pattern_explanation: str
     ai_finding: Optional[AIFinding]
     recommendations: list[str]
+    analysis_version: str = "message-rules-v2"
 
     def to_dict(self) -> dict:
         return {
@@ -99,4 +143,8 @@ class AnalysisResult:
             },
             "ai": self.ai_finding.to_dict() if self.ai_finding is not None else None,
             "recommendations": self.recommendations,
+            "analysis": {
+                "version": self.analysis_version,
+                "engine": "rule-based heuristic risk analysis",
+            },
         }

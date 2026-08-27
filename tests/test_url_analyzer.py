@@ -24,6 +24,7 @@ from app.services.url_analyzer import (
     extract_urls,
     has_suspicious_encoding,
 )
+from app.services.url_intelligence import UrlAnalysisEngine
 
 
 class TestExtractUrls(unittest.TestCase):
@@ -87,6 +88,10 @@ class TestAnalyzeUrl(unittest.TestCase):
     def test_does_not_flag_official_brand_domain(self) -> None:
         result = analyze_url("https://www.amazon.com/orders")
         self.assertFalse(any("imitate" in r or "typosquat" in r.lower() for r in result["reasons"]))
+
+    def test_does_not_flag_brand_substring_in_unrelated_domain(self) -> None:
+        result = UrlAnalysisEngine().analyze("https://notpaypal.example.com")
+        self.assertFalse(any("Paypal" in reason for reason in result.reasons))
 
     def test_flags_hyphen_heavy_domain(self) -> None:
         result = analyze_url("http://secure-login-update-account.example-site.com/verify")

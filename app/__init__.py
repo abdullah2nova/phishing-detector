@@ -1,54 +1,120 @@
-"""Flask application factory."""
+"""Flask application factory and shared request/error setup."""
 
 from __future__ import annotations
 
-from flask import Flask, jsonify
+import json
+import logging
+from datetime import datetime, timezone
 
+from flask import Flask, g, jsonify
+from werkzeug.exceptions import HTTPException
+from werkzeug.utils import import_string
+
+from app.security import init_request_security
+from app.services.history_service import init_history_store
 from app.utils.errors import AppError
 
 
+class JsonLogFormatter(logging.Formatter):
+    """Emit compact structured logs without request payloads or secrets."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        payload: dict[str, object] = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "level": record.levelname,
+            "message": record.getMessage(),
+        }
+        for field in ("request_id", "endpoint", "method", "status", "processing_time_ms"):
+            value = getattr(record, field, None)
+            if value is not None:
+                payload[field] = value
+        return json.dumps(payload, ensure_ascii=False)
+
+
 def create_app(config_object: str | object | None = None) -> Flask:
+    """Create and configure a PhishGuard Flask application."""
     app = Flask(__name__)
 
-    if config_object is not None:
-        app.config.from_object(config_object)
+    if config_object is None:
+        from config import get_config
 
+        config_object = get_config()
+    app.config.from_object(config_object)
+
+    config_class = import_string(config_object) if isinstance(config_object, str) else config_object
+    if config_class is not None and hasattr(config_class, "validate"):
+        config_class.validate()
+
+    _configure_logging(app)
+    app.extensions["history_store"] = init_history_store(app.config["MAX_HISTORY_ITEMS"])
+    init_request_security(app)
     _register_blueprints(app)
     _register_error_handlers(app)
 
     return app
 
 
+def _configure_logging(app: Flask) -> None:
+    level = getattr(logging, app.config["LOG_LEVEL"], logging.INFO)
+    app.logger.setLevel(level)
+    formatter = JsonLogFormatter()
+    for handler in app.logger.handlers:
+        handler.setFormatter(formatter)
+    app.logger.propagate = False
+
+
 def _register_blueprints(app: Flask) -> None:
     from app.routes.analyze_routes import analyze_bp
+    from app.routes.health_routes import health_bp
     from app.routes.history_routes import history_bp
     from app.routes.index_routes import index_bp
     from app.routes.stats_routes import stats_bp
     from app.routes.url_routes import url_bp
 
     app.register_blueprint(index_bp)
+    app.register_blueprint(health_bp)
     app.register_blueprint(analyze_bp)
     app.register_blueprint(url_bp)
     app.register_blueprint(history_bp)
     app.register_blueprint(stats_bp)
 
 
+def _error_response(status_code: int, code: str, message: str, error_type: str) -> tuple:
+    request_id = getattr(g, "request_id", None)
+    return jsonify({
+        "error": {
+            "message": message,
+            "type": error_type,
+            "code": code,
+        },
+        "meta": {"request_id": request_id},
+    }), status_code
+
+
 def _register_error_handlers(app: Flask) -> None:
     @app.errorhandler(AppError)
     def handle_app_error(err: AppError):
-        response = jsonify({"error": {"message": err.message, "type": type(err).__name__}})
-        response.status_code = err.status_code
-        return response
+        return _error_response(err.status_code, err.error_code, err.message, type(err).__name__)
 
-    @app.errorhandler(404)
-    def handle_not_found(err):
-        return jsonify({"error": {"message": "Not found.", "type": "NotFound"}}), 404
-
-    @app.errorhandler(405)
-    def handle_method_not_allowed(err):
-        return jsonify({"error": {"message": "Method not allowed.", "type": "MethodNotAllowed"}}), 405
+    @app.errorhandler(HTTPException)
+    def handle_http_error(err: HTTPException):
+        errors = {
+            400: ("INVALID_REQUEST", "Invalid request."),
+            401: ("UNAUTHORIZED", "Authentication is required."),
+            403: ("FORBIDDEN", "You do not have permission to access this resource."),
+            404: ("NOT_FOUND", "Not found."),
+            405: ("METHOD_NOT_ALLOWED", "Method not allowed."),
+            408: ("REQUEST_TIMEOUT", "Request timed out."),
+            413: ("REQUEST_TOO_LARGE", "Request body is too large."),
+            429: ("RATE_LIMITED", "Too many requests. Please try again later."),
+            502: ("EXTERNAL_SERVICE_ERROR", "A required external service is unavailable."),
+            503: ("SERVICE_UNAVAILABLE", "Service temporarily unavailable."),
+            504: ("GATEWAY_TIMEOUT", "Upstream service timed out."),
+        }
+        code, message = errors.get(err.code or 500, ("HTTP_ERROR", "Request could not be completed."))
+        return _error_response(err.code or 500, code, message, type(err).__name__)
 
     @app.errorhandler(Exception)
-    def handle_unexpected_error(err):
-        app.logger.exception("Unhandled error")
-        return jsonify({"error": {"message": "Internal server error.", "type": "InternalServerError"}}), 500
+    def handle_unexpected_error(err: Exception):
+        app.logger.exception("unhandled_exception", extra={"request_id": getattr(g, "request_id", None)})
+        return _error_response(500, "INTERNAL_ERROR", "Internal server error.", "InternalServerError")

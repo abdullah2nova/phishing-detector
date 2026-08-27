@@ -3,18 +3,19 @@
 This is an in-memory repository deliberately isolated behind a small
 interface (`add`, `recent`, `stats`) so it can be swapped for a real
 database later (e.g. SQLAlchemy models backed by Postgres/SQLite) without
-touching routes or other services -- they only ever call the `history_store`
-singleton below, never construct a store directly.
+touching routes or other services. Each Flask application receives its own
+store through the extension registry.
 
 To add a database: implement a second class (e.g. `SqlHistoryStore`) with
-the same three methods, and change the assignment at the bottom of this
-file to construct that instead.
+the same three methods and register it in the application factory instead.
 """
 
 from __future__ import annotations
 
 import threading
 from collections import Counter
+
+from flask import current_app
 
 from app.models.analysis_result import AnalysisResult
 
@@ -47,6 +48,11 @@ class InMemoryHistoryStore:
         }
 
 
-# Module-level singleton. See the module docstring for how to swap this for
-# a database-backed implementation behind the same interface.
-history_store = InMemoryHistoryStore()
+def init_history_store(max_items: int) -> InMemoryHistoryStore:
+    """Create the store registered on a single Flask application instance."""
+    return InMemoryHistoryStore(max_items=max_items)
+
+
+def get_history_store() -> InMemoryHistoryStore:
+    """Return the current app's history store from Flask's extension registry."""
+    return current_app.extensions["history_store"]

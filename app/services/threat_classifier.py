@@ -34,7 +34,8 @@ from typing import Optional
 
 from app.models.analysis_result import AIFinding, AnalysisResult, UrlFinding, new_id, now_iso
 from app.services.phishing_analyzer import analyze_behavior_patterns, analyze_message, build_recommendations
-from app.services.url_analyzer import analyze_url, extract_urls
+from app.services.url_analyzer import extract_urls
+from app.services.url_intelligence import UrlAnalysisEngine
 from app.utils.scoring import risk_level
 
 try:
@@ -51,6 +52,7 @@ except ImportError:  # the "anthropic" package isn't installed
 # "claude-sonnet-5" for deeper reasoning on ambiguous cases if the added
 # cost and latency are worth it.
 AI_MODEL = "claude-haiku-4-5-20251001"
+URL_ENGINE = UrlAnalysisEngine()
 
 AI_SYSTEM_PROMPT = """You are a cybersecurity analyst who screens messages for phishing \
 and social-engineering risk. Read the message the way a trained analyst would: \
@@ -75,7 +77,7 @@ def ai_is_configured() -> bool:
     return anthropic is not None and bool(os.environ.get("ANTHROPIC_API_KEY"))
 
 
-def _ai_analysis(message: str) -> Optional[AIFinding]:
+def _ai_analysis(message: str, request_timeout: float | None = None) -> Optional[AIFinding]:
     """Perform optional semantic analysis via Claude Haiku 4.5 API.
 
     Returns None immediately if not configured (no package or API key).
@@ -128,8 +130,8 @@ def _ai_analysis(message: str) -> Optional[AIFinding]:
     if not ai_is_configured():
         return None
 
-    client = anthropic.Anthropic()
     try:
+        client = anthropic.Anthropic(timeout=request_timeout)
         response = client.messages.create(
             model=AI_MODEL,
             max_tokens=600,
@@ -139,8 +141,14 @@ def _ai_analysis(message: str) -> Optional[AIFinding]:
                 "content": f"Analyze this message:\n\n---\n{message}\n---",
             }],
         )
-    except Exception as exc:  # surface any API failure as a soft, visible error
-        return AIFinding(score=0, level="LOW", confidence="low", summary="", error=f"AI analysis failed: {exc}")
+    except Exception:  # Preserve service continuity without exposing provider details.
+        return AIFinding(
+            score=0,
+            level="LOW",
+            confidence="low",
+            summary="",
+            error="AI analysis is temporarily unavailable.",
+        )
 
     raw_text = "".join(
         block.text for block in response.content if getattr(block, "type", None) == "text"
@@ -202,7 +210,7 @@ def _parse_ai_response(raw_text: str) -> AIFinding:
     )
 
 
-def classify_message(message: str) -> AnalysisResult:
+def classify_message(message: str, request_timeout: float | None = None) -> AnalysisResult:
     """Run every analysis layer on a message and return one combined verdict.
 
     Orchestrates the complete phishing detection pipeline:
@@ -259,25 +267,16 @@ def classify_message(message: str) -> AnalysisResult:
     keyword_score, keyword_matches = analyze_message(message)
 
     urls = extract_urls(message)
-    url_findings = [
-        UrlFinding(
-            url=str(raw["url"]),
-            hostname=str(raw["hostname"]),
-            score=int(raw["score"]),
-            level=str(raw["level"]),
-            reasons=list(raw["reasons"]),
-        )
-        for raw in (analyze_url(u) for u in urls)
-    ]
+    url_findings = [URL_ENGINE.analyze(url) for url in urls]
     url_score = max((finding.score for finding in url_findings), default=0)
 
     pattern_analysis = analyze_behavior_patterns(message)
     pattern_score = int(pattern_analysis["score"])
 
-    ai_finding = _ai_analysis(message)
+    ai_finding = _ai_analysis(message, request_timeout=request_timeout)
     ai_score = ai_finding.score if (ai_finding is not None and not ai_finding.error) else 0
 
-    overall_score = max(keyword_score, url_score, pattern_score, ai_score)
+    overall_score = min(100, max(keyword_score, url_score, pattern_score, ai_score))
 
     recommendations = build_recommendations(
         keyword_matches,
