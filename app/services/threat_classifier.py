@@ -192,23 +192,42 @@ def _parse_ai_response(raw_text: str) -> AIFinding:
     except (ValueError, json.JSONDecodeError):
         return AIFinding(score=0, level="LOW", confidence="low", summary="", error="Could not parse the AI response.")
 
-    try:
-        score = max(0, min(100, int(parsed.get("score", 0))))
-    except (TypeError, ValueError):
+
+    # Validate score: accept integers only, excluding booleans.
+    raw_score = parsed.get("score", 0)
+
+    if type(raw_score) is int:
+        score = max(0, min(100, raw_score))
+    else:
         score = 0
 
+    # Validate confidence against supported values.
+    confidence = parsed.get("confidence", "low")
+
+    if confidence not in ("low", "medium", "high"):
+        confidence = "low"
+
+    # Validate and limit summary length.
+    summary = parsed.get("summary", "")
+
+    if not isinstance(summary, str):
+        summary = ""
+
+    summary = summary[:500]
+
+    # Validate red flags.
     red_flags = parsed.get("red_flags", [])
+
     if not isinstance(red_flags, list):
         red_flags = []
 
     return AIFinding(
         score=score,
         level=risk_level(score),
-        confidence=str(parsed.get("confidence", "low")),
-        summary=str(parsed.get("summary", "")),
+        confidence=confidence,
+        summary=summary,
         red_flags=[str(flag) for flag in red_flags][:8],
     )
-
 
 def classify_message(message: str, request_timeout: float | None = None) -> AnalysisResult:
     """Run every analysis layer on a message and return one combined verdict.

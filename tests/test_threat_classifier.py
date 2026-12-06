@@ -77,5 +77,143 @@ class TestClassifyMessage(unittest.TestCase):
         self.assertNotIn("token", result.ai_finding.error)
 
 
+class TestParseAIResponse(unittest.TestCase):
+
+    def test_valid_response_is_parsed(self) -> None:
+        raw = '''
+        {
+            "score": 85,
+            "confidence": "high",
+            "summary": "Suspicious message",
+            "red_flags": ["Urgency", "Suspicious URL"]
+        }
+        '''
+        result = threat_classifier._parse_ai_response(raw)
+
+        self.assertEqual(result.score, 85)
+        self.assertEqual(result.confidence, "high")
+        self.assertEqual(result.summary, "Suspicious message")
+        self.assertEqual(len(result.red_flags), 2)
+
+    def test_non_object_json_is_rejected_safely(self) -> None:
+        result = threat_classifier._parse_ai_response('["not", "an", "object"]')
+
+        self.assertEqual(result.score, 0)
+        self.assertIsNotNone(result.error)
+
+    def test_invalid_json_is_rejected(self) -> None:
+        result = threat_classifier._parse_ai_response("not valid JSON")
+
+        self.assertEqual(result.score, 0)
+        self.assertEqual(result.error, "Could not parse the AI response.")
+
+    def test_invalid_confidence_defaults_to_low(self) -> None:
+        raw = '''
+        {
+            "score": 50,
+            "confidence": "extreme",
+            "summary": "Test",
+            "red_flags": []
+        }
+        '''
+        result = threat_classifier._parse_ai_response(raw)
+
+        self.assertEqual(result.confidence, "low")
+
+    def test_summary_is_limited_to_500_characters(self) -> None:
+        raw = (
+            '{"score": 50, "confidence": "medium", '
+            '"summary": "' + ("A" * 600) + '", "red_flags": []}'
+        )
+        result = threat_classifier._parse_ai_response(raw)
+
+        self.assertLessEqual(len(result.summary), 500)
+
+    def test_boolean_score_is_rejected(self) -> None:
+        raw = '''
+        {
+            "score": true,
+            "confidence": "high",
+            "summary": "Test",
+            "red_flags": []
+        }
+        '''
+        result = threat_classifier._parse_ai_response(raw)
+
+        self.assertEqual(result.score, 0)
+
+    def test_non_numeric_score_is_rejected(self) -> None:
+        raw = '''
+        {
+            "score": "dangerous",
+            "confidence": "high",
+            "summary": "Test",
+            "red_flags": []
+        }
+        '''
+        result = threat_classifier._parse_ai_response(raw)
+
+        self.assertEqual(result.score, 0)
+
+    def test_score_is_capped_at_100(self) -> None:
+        raw = '''
+        {
+            "score": 150,
+            "confidence": "high",
+            "summary": "Test",
+            "red_flags": []
+        }
+        '''
+        result = threat_classifier._parse_ai_response(raw)
+
+        self.assertEqual(result.score, 100)
+
+    def test_red_flags_are_limited_to_eight(self) -> None:
+        flags = ", ".join(f'"Flag {i}"' for i in range(12))
+        raw = (
+            '{"score": 50, "confidence": "medium", '
+            '"summary": "Test", "red_flags": [' + flags + ']}'
+        )
+        result = threat_classifier._parse_ai_response(raw)
+
+        self.assertEqual(len(result.red_flags), 8)
+
+    def test_invalid_red_flags_become_empty_list(self) -> None:
+        raw = '''
+        {
+            "score": 50,
+            "confidence": "medium",
+            "summary": "Test",
+            "red_flags": "not a list"
+        }
+        '''
+        result = threat_classifier._parse_ai_response(raw)
+
+        self.assertEqual(result.red_flags, [])
+    def test_float_score_is_rejected(self) -> None:
+        raw = '''
+        {
+            "score": 85.5,
+            "confidence": "high",
+            "summary": "Test",
+            "red_flags": []
+        }
+        '''
+        result = threat_classifier._parse_ai_response(raw)
+
+        self.assertEqual(result.score, 0)
+    def test_non_string_summary_becomes_empty(self) -> None:
+        raw = '''
+        {
+            "score": 50,
+            "confidence": "medium",
+            "summary": null,
+            "red_flags": []
+        }
+        '''
+        result = threat_classifier._parse_ai_response(raw)
+
+        self.assertEqual(result.summary, "")
+
 if __name__ == "__main__":
     unittest.main()
