@@ -163,7 +163,10 @@ export interface StatsResponse {
   storage: {
     backend: string
     persistent: boolean
-    max_items: number
+    /** Item cap of the in-memory store; null when the backend has no cap (PostgreSQL). */
+    max_items: number | null
+    /** Operator retention policy in days; null or absent means records are kept until purged. */
+    retention_days?: number | null
   }
 }
 

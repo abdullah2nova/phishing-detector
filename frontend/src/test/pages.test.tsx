@@ -30,6 +30,18 @@ describe('Dashboard', () => {
     expect(screen.getByText(/resets when the API server restarts/)).toBeInTheDocument()
   })
 
+  it('describes persistent database storage without an item cap', async () => {
+    const storage = { backend: 'postgresql', persistent: true, max_items: null, retention_days: null }
+    mockApi({
+      '/api/stats': () => jsonResponse(statsFixture({ storage })),
+      '/api/history': () => jsonResponse(emptyHistory),
+    })
+    renderApp('/')
+    expect(await screen.findByText(/analyses in the backend's postgresql store\./)).toBeInTheDocument()
+    expect(screen.queryByText(/resets when the API server restarts/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/most recent/)).not.toBeInTheDocument()
+  })
+
   it('explains when history endpoints are disabled', async () => {
     mockApi({
       '/api/stats': () => errorResponse(404, 'NOT_FOUND', 'Not found.'),
@@ -132,5 +144,12 @@ describe('Settings', () => {
       expect(JSON.parse(window.localStorage.getItem('phishguard.preferences.v1') ?? '{}').timeDisplay).toBe('utc'),
     )
     expect(await screen.findByText(/In memory — cleared on restart/)).toBeInTheDocument()
+  })
+
+  it('describes database retention instead of an item cap', async () => {
+    const storage = { backend: 'postgresql', persistent: true, max_items: null, retention_days: 90 }
+    mockApi({ '/api/stats': () => jsonResponse(statsFixture({ storage })) })
+    renderApp('/settings')
+    expect(await screen.findByText(/Persistent · kept 90 days by retention policy · 7 stored now/)).toBeInTheDocument()
   })
 })

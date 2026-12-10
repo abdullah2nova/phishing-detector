@@ -11,8 +11,29 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.utils import import_string
 
 from app.security import init_request_security
-from app.services.history_service import init_history_store
+from app.services.history_service import create_history_store
 from app.utils.errors import AppError
+
+
+# Allow-listed structured fields. Anything else attached to a log record is
+# dropped, so request bodies, SQL parameters or credentials cannot leak.
+LOG_FIELDS = (
+    "request_id",
+    "endpoint",
+    "method",
+    "status",
+    "processing_time_ms",
+    "error_type",
+    "sqlstate",
+    "database",
+    "schema",
+    "duration_ms",
+    "statement",
+    "deleted_rows",
+    "cutoff",
+    "retention_days",
+    "history_backend",
+)
 
 
 class JsonLogFormatter(logging.Formatter):
@@ -24,7 +45,7 @@ class JsonLogFormatter(logging.Formatter):
             "level": record.levelname,
             "message": record.getMessage(),
         }
-        for field in ("request_id", "endpoint", "method", "status", "processing_time_ms"):
+        for field in LOG_FIELDS:
             value = getattr(record, field, None)
             if value is not None:
                 payload[field] = value
@@ -46,10 +67,14 @@ def create_app(config_object: str | object | None = None) -> Flask:
         config_class.validate()
 
     _configure_logging(app)
-    app.extensions["history_store"] = init_history_store(app.config["MAX_HISTORY_ITEMS"])
+    app.extensions["history_store"] = create_history_store(app)
+    app.logger.info("history_backend_selected", extra={
+        "history_backend": app.extensions["history_store"].backend_name,
+    })
     init_request_security(app)
     _register_blueprints(app)
     _register_error_handlers(app)
+    _register_cli(app)
 
     return app
 
@@ -77,6 +102,13 @@ def _register_blueprints(app: Flask) -> None:
     app.register_blueprint(url_bp)
     app.register_blueprint(history_bp)
     app.register_blueprint(stats_bp)
+
+
+def _register_cli(app: Flask) -> None:
+    from app.db.cli import db_cli, history_cli
+
+    app.cli.add_command(db_cli)
+    app.cli.add_command(history_cli)
 
 
 def _error_response(status_code: int, code: str, message: str, error_type: str) -> tuple:

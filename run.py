@@ -12,7 +12,18 @@ from __future__ import annotations
 
 import os
 
-from app import create_app
+# Load a local, git-ignored .env for development before configuration is
+# read. Existing environment variables always win. (The `flask` CLI does
+# this automatically; wsgi.py deliberately does not -- production uses real
+# environment variables or a secret manager.)
+try:
+    from dotenv import load_dotenv
+except ImportError:  # pragma: no cover - optional convenience
+    pass
+else:
+    load_dotenv(override=False)
+
+from app import create_app  # noqa: E402
 
 app = create_app()
 

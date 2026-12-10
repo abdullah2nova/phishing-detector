@@ -1,0 +1,55 @@
+"""PostgreSQL persistence for analysis history (SQLAlchemy 2.x + psycopg 3).
+
+Layout:
+    engine.py              connection pool, sessions, health probes
+    models.py              ORM models (schema source of truth for migrations)
+    history_repository.py  PostgresHistoryStore -- same interface as the in-memory store
+    schema.py              Alembic helpers (expected head, applied revision)
+    cli.py                 `flask db ...` and `flask history purge`
+"""
+
+from __future__ import annotations
+
+from flask import Flask
+from sqlalchemy.exc import SQLAlchemyError
+
+from app.db.engine import Database
+from app.db.history_repository import PostgresHistoryStore
+from app.db.schema import schema_state
+
+__all__ = ["Database", "PostgresHistoryStore", "init_database", "check_database"]
+
+
+def init_database(app: Flask) -> PostgresHistoryStore:
+    """Create the engine and history store for ``app`` and register both."""
+    database = Database.from_config(app.config, logger=app.logger)
+    app.extensions["database"] = database
+    store = PostgresHistoryStore(database, retention_days=app.config.get("HISTORY_RETENTION_DAYS", 0))
+    if app.config.get("DB_STARTUP_CHECK", True):
+        check_database(app, database)
+    return store
+
+
+def check_database(app: Flask, database: Database) -> str:
+    """Probe connectivity and schema once and log a clear, credential-free outcome.
+
+    Never raises: the application still starts when PostgreSQL is down, so
+    liveness stays green while /health/ready reports the outage.
+    """
+    try:
+        state = schema_state(database.current_revision())
+    except SQLAlchemyError as exc:
+        app.logger.warning("database_unavailable", extra={
+            "database": database.safe_target,
+            "error_type": type(exc).__name__,
+        })
+        return "unavailable"
+
+    if state in ("ok", "unknown"):
+        app.logger.info("database_connected", extra={"database": database.safe_target, "schema": state})
+    else:
+        app.logger.warning("database_schema_not_current", extra={
+            "database": database.safe_target,
+            "schema": state,
+        })
+    return state

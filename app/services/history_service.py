@@ -15,20 +15,25 @@ Records live only in process memory: they are lost on restart and are not
 shared between worker processes. ``stats()`` reports this explicitly so a
 client never presents the data as durable.
 
-To add a database: implement a second class (e.g. `SqlHistoryStore`) with
-the same methods and register it in the application factory instead.
+A PostgreSQL implementation with the same interface lives in
+``app/db/history_repository.py`` (``PostgresHistoryStore``).
+``create_history_store`` selects the backend from configuration:
+``HISTORY_BACKEND`` when set, otherwise PostgreSQL whenever ``DATABASE_URL``
+is configured and memory when it is not.
 """
 
 from __future__ import annotations
 
 import threading
+import time
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from typing import Iterable, Union
 
-from flask import current_app
+from flask import Flask, current_app, g
 
 from app.models.analysis_result import AnalysisResult, UrlFinding, UrlScanResult
+from app.utils.errors import StorageUnavailableError
 
 HistoryRecord = Union[AnalysisResult, UrlScanResult]
 
@@ -40,6 +45,8 @@ MAX_TIMELINE_DAYS = 90
 
 
 class InMemoryHistoryStore:
+    backend_name = "memory"
+
     def __init__(self, max_items: int = 1000) -> None:
         self._items: list[HistoryRecord] = []
         self._max_items = max_items
@@ -49,7 +56,8 @@ class InMemoryHistoryStore:
     def max_items(self) -> int:
         return self._max_items
 
-    def add(self, result: HistoryRecord) -> None:
+    def add(self, result: HistoryRecord, *, processing_time_ms: int | None = None) -> None:
+        # processing_time_ms is accepted for interface parity; memory keeps no metadata.
         with self._lock:
             self._items.append(result)
             if len(self._items) > self._max_items:
@@ -207,10 +215,54 @@ def clamp_timeline_days(value: int | None) -> int:
 
 
 def init_history_store(max_items: int) -> InMemoryHistoryStore:
-    """Create the store registered on a single Flask application instance."""
+    """Create an in-memory store for a single Flask application instance."""
     return InMemoryHistoryStore(max_items=max_items)
 
 
-def get_history_store() -> InMemoryHistoryStore:
+def create_history_store(app: Flask):
+    """Create the configured history store (memory or PostgreSQL) for ``app``."""
+    from config import resolve_history_backend
+
+    backend = resolve_history_backend(app.config.get("HISTORY_BACKEND"), app.config.get("DATABASE_URL"))
+    if backend == "database":
+        if not app.config.get("DATABASE_URL"):
+            raise RuntimeError("HISTORY_BACKEND=database requires DATABASE_URL to be set.")
+        from app.db import init_database
+
+        return init_database(app)
+    return init_history_store(app.config["MAX_HISTORY_ITEMS"])
+
+
+def get_history_store():
     """Return the history store for the active Flask application."""
     return current_app.extensions["history_store"]
+
+
+def save_to_history(result: HistoryRecord) -> None:
+    """Record a completed analysis when history storage is enabled.
+
+    A storage outage never fails the analysis itself: the client still gets
+    its result (HTTP 200) and the failure is logged without request content,
+    SQL or connection details.
+    """
+    if not current_app.config["STORE_ANALYSIS_HISTORY"]:
+        return
+    started_at = getattr(g, "request_started_at", None)
+    processing_time_ms = round((time.perf_counter() - started_at) * 1000) if started_at is not None else None
+    try:
+        get_history_store().add(result, processing_time_ms=processing_time_ms)
+    except StorageUnavailableError as exc:
+        cause = exc.__cause__
+        current_app.logger.warning("history_store_failed", extra={
+            "request_id": getattr(g, "request_id", None),
+            "error_type": type(cause).__name__ if cause is not None else type(exc).__name__,
+            "sqlstate": getattr(getattr(cause, "orig", None), "sqlstate", None),
+        })
+    except Exception as exc:  # noqa: BLE001 -- a storage bug must not fail the analysis
+        if current_app.testing:
+            raise  # surface programming errors in the test suite
+        # Type only: exception text could echo stored content.
+        current_app.logger.error("history_store_failed", extra={
+            "request_id": getattr(g, "request_id", None),
+            "error_type": type(exc).__name__,
+        })

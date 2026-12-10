@@ -9,7 +9,7 @@ from __future__ import annotations
 from flask import Blueprint, current_app, jsonify, request
 
 from app.models.analysis_result import UrlScanResult, new_id, now_iso
-from app.services.history_service import get_history_store
+from app.services.history_service import save_to_history
 from app.services.url_intelligence import UrlAnalysisEngine
 from app.utils.validators import require_json_object, require_string_field, validate_url_input
 
@@ -31,7 +31,6 @@ def url_check_route():
     url = validate_url_input(url)
 
     result = UrlScanResult(id=new_id(), created_at=now_iso(), finding=url_engine.analyze(url))
-    if current_app.config["STORE_ANALYSIS_HISTORY"]:
-        get_history_store().add(result)
+    save_to_history(result)
 
     return jsonify(result.to_dict()), 200

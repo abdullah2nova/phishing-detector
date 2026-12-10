@@ -33,3 +33,17 @@ class AnalysisError(AppError):
 
     status_code = 502
     error_code = "EXTERNAL_SERVICE_ERROR"
+
+
+class StorageUnavailableError(AppError):
+    """Raised when the history database cannot complete an operation. Maps to HTTP 503.
+
+    The public message is deliberately generic: driver errors, SQL and
+    connection details are logged by type only and never returned.
+    """
+
+    status_code = 503
+    error_code = "STORAGE_UNAVAILABLE"
+
+    def __init__(self, message: str = "History storage is temporarily unavailable. Please try again later.") -> None:
+        super().__init__(message)

@@ -38,7 +38,7 @@ Every score includes detailed reasoning, making verdicts transparent and auditab
 - ✅ **Typosquatting** – Edit-distance matching against known brands
 - ✅ **Optional AI** – Calls Claude Haiku 4.5 when API key is configured; works perfectly without it
 - ✅ **RESTful API** – JSON-based message and URL analysis endpoints
-- ✅ **History Tracking** – Message analyses *and* URL scans, filterable by type, risk level, and text (in-memory; resets on restart; ready for database swap)
+- ✅ **History Tracking** – Message analyses *and* URL scans, filterable by type, risk level, and text. Persistent in **PostgreSQL** when `DATABASE_URL` is set; in-memory otherwise (see [Database](#database-postgresql))
 - ✅ **Reporting Data** – `/api/stats` provides per-type breakdowns, a daily timeline, tactic and indicator counts
 - ✅ **Analyst Web Console** – Dashboard, Message Analyzer, URL Scanner, History, Threat Reports, Settings (see [Web console](#web-console))
 - ✅ **Production-Ready Architecture** – Clean separation of concerns, error handling, type hints
@@ -120,6 +120,7 @@ phishguard_api/
 │   │   ├── url_routes.py         # POST /api/url-check
 │   │   ├── history_routes.py     # GET /api/history
 │   │   ├── stats_routes.py       # GET /api/stats
+│   │   ├── health_routes.py      # GET /health, /health/live, /health/ready
 │   │   └── index_routes.py       # GET / (status page)
 │   ├── services/                 # Business logic
 │   │   ├── url_analyzer.py       # URL extraction from message text (+ legacy URL scorer)
@@ -127,7 +128,13 @@ phishguard_api/
 │   │   ├── brand_intelligence.py # Brand-domain reference, impersonation & typosquatting
 │   │   ├── phishing_analyzer.py  # Message-level analysis
 │   │   ├── threat_classifier.py  # Orchestrator + AI integration
-│   │   └── history_service.py    # History store, filtering, statistics (swappable)
+│   │   └── history_service.py    # Backend selection, in-memory store, outage-safe saving
+│   ├── db/                       # PostgreSQL persistence (SQLAlchemy 2 + psycopg 3)
+│   │   ├── models.py             # Tables, CHECK constraints, indexes
+│   │   ├── history_repository.py # PostgresHistoryStore: SQL filtering, search, stats, purge
+│   │   ├── engine.py             # Pool, timeouts, sessions, health probes, slow-query log
+│   │   ├── schema.py             # Alembic helpers (expected revision)
+│   │   └── cli.py                # flask db … / flask history purge
 │   ├── models/                   # Data models
 │   │   └── analysis_result.py    # Dataclasses for JSON responses
 │   ├── security.py               # Request IDs, size/rate limits, security headers, CORS
@@ -141,7 +148,15 @@ phishguard_api/
 │   ├── test_threat_classifier.py
 │   ├── test_routes.py
 │   ├── test_security.py
-│   └── test_history_api.py       # Unified history, filters, stats
+│   ├── test_history_api.py       # Unified history, filters, stats
+│   ├── test_database_config.py   # DB config, row mapping, outage behavior (no server needed)
+│   ├── test_postgres_history.py  # Real-PostgreSQL integration suite (opt-in: TEST_DATABASE_URL)
+│   └── conftest.py               # Keeps tests away from any configured DATABASE_URL
+├── migrations/                   # Alembic environment and versioned migrations
+├── docker/postgres/initdb/       # Role/database bootstrap (used by Docker and native setups)
+├── docs/                         # DATABASE.md, DATABASE_SETUP.md, DATABASE_OPERATIONS.md
+├── docker-compose.yml            # Optional local PostgreSQL (+ pgAdmin profile)
+├── alembic.ini                   # Migration settings (no credentials)
 ├── frontend/                     # React + TypeScript web console (Vite)
 │   └── src/
 │       ├── app/                  # App root, routing, preferences & API-status providers
@@ -164,12 +179,12 @@ phishguard_api/
 **Architecture Principles:**
 - **Layered separation**: Routes only handle HTTP; services contain logic; models only shape data
 - **Testability**: All analysis is pure functions (no side effects)
-- **Database-ready**: History service behind an interface; easy to swap for real database
+- **Pluggable persistence**: One history interface, two backends (memory, PostgreSQL); routes and the UI are backend-agnostic
 - **AI-optional**: Gracefully degrades when API key is not set
 
 ## Installation
 
-**Requirements:** Python 3.9+
+**Requirements:** Python 3.11+ (SQLAlchemy 2.1). PostgreSQL 14+ is optional (persistent history).
 
 ```bash
 # Clone repository
@@ -197,7 +212,26 @@ pip install -r requirements.txt
 python run.py
 ```
 
-Server starts at `http://localhost:5000`
+Server starts at `http://localhost:5000`. `run.py` and the `flask` CLI load a local `.env` (copy `.env.example`); existing environment variables always win.
+
+### Database (PostgreSQL)
+
+History is kept in memory unless `DATABASE_URL` points at PostgreSQL, so nothing changes for a quick local run. For persistent history:
+
+```bash
+docker compose up -d postgres            # or any PostgreSQL 14+ (docs/DATABASE_SETUP.md)
+# .env: DATABASE_URL=postgresql://phishguard_app:…@127.0.0.1:5432/phishguard
+#       MIGRATION_DATABASE_URL=postgresql://phishguard_owner:…@127.0.0.1:5432/phishguard
+flask --app wsgi db upgrade              # create/upgrade the schema
+flask --app wsgi db status               # connectivity, schema, pool
+python run.py
+```
+
+- **Analyses never fail because of storage.** If the database is down, `/api/analyze` and `/api/url-check` still return results (the save failure is logged). `/api/history` and `/api/stats` return `503 STORAGE_UNAVAILABLE`, and `/health/ready` reports the outage.
+- **No automatic deletion.** Retention is explicit: `flask --app wsgi history purge --older-than-days 90 --yes`. Without `--yes` it is a dry run.
+- **Production** requires `DATABASE_URL` whenever history is enabled, unless `HISTORY_BACKEND=memory` is set explicitly. TLS defaults to `sslmode=require`.
+
+Details: [docs/DATABASE.md](docs/DATABASE.md) (architecture, schema, ER diagram, query plans) · [docs/DATABASE_SETUP.md](docs/DATABASE_SETUP.md) · [docs/DATABASE_OPERATIONS.md](docs/DATABASE_OPERATIONS.md) (migrations, backups, monitoring, recovery).
 
 ### API Endpoints
 
@@ -343,10 +377,20 @@ Aggregates over stored history. `days` (1–90, default 14) sets the timeline wi
 }
 ```
 
+With PostgreSQL the `storage` block is `{ "backend": "postgresql", "persistent": true, "max_items": null, "retention_days": null }`. There is no item cap; `retention_days` echoes `HISTORY_RETENTION_DAYS` when set.
+
 `url_signals` and `url_classifications` count every URL finding: standalone scans plus links found inside messages. Only score-contributing (`weight > 0`) signals are counted.
 
 #### GET /health
-Minimal liveness check: `{"status": "ok"}`.
+Minimal liveness check: `{"status": "ok"}`. It never touches the database. `/health/live` is an alias.
+
+#### GET /health/ready
+Readiness for load balancers and orchestrators:
+- `200 {"status": "ready", "checks": {"database": "ok", "schema": "ok"}}` when the database is reachable and migrated.
+- `200 {"status": "ready", "checks": {"database": "not_configured"}}` with in-memory history.
+- `503 {"status": "not_ready", ...}` with `"database": "unavailable"`, or `"schema": "missing"` / `"outdated"`.
+
+Responses contain no hosts, versions or error text.
 
 ## Web Console
 
@@ -404,6 +448,9 @@ Run the full test suite:
 python -m pytest -v
 python -m pytest --cov=app --cov-report=html   # with coverage
 
+# Backend + real PostgreSQL integration tests (disposable database; name must contain "test")
+TEST_DATABASE_URL=postgresql://phishguard_owner:…@127.0.0.1:5432/phishguard_test python -m pytest -v
+
 # Frontend
 cd frontend
 npm test
@@ -424,9 +471,19 @@ npm run build
 - ✅ Unified history: URL scans recorded, filters, invalid-filter rejection, pagination, privacy flag
 - ✅ Statistics: original keys preserved, per-type breakdowns, UTC timeline, indicator counts
 - ✅ Edge cases (empty messages, malformed URLs, etc.)
+- ✅ Database configuration: PostgreSQL-only URLs, backend selection, production safeguards, TLS settings, no credentials in errors or logs
+- ✅ Database outage: analyses still succeed, history and stats return 503, readiness reports the outage (no server required)
+- ✅ PostgreSQL integration (real server):
+  - the full history/stats contract suite re-run against PostgreSQL
+  - persistence across restarts, and byte-identical history responses
+  - stats parity with the in-memory store
+  - N+1 guard, literal and Unicode-aware search
+  - atomic rollback, CHECK constraints and cascades
+  - retention purge and CLI, slow-query logging without parameters
+  - migration drift, idempotence, guarded downgrade and round trip
 - ✅ Frontend: API client error and timeout handling, inert rendering of untrusted content, page flows against mocked API responses
 
-Current: **94 backend tests** (`python -m pytest`) and **50 frontend tests** (`npm test`), all passing.
+Current: **158 backend tests**: 120 run everywhere, plus 38 PostgreSQL integration tests that are skipped unless `TEST_DATABASE_URL` is set. There are also **52 frontend tests** (`npm test`). All pass.
 
 ## Example Results
 
@@ -483,7 +540,8 @@ Recommendations:
 ## Future Improvements
 
 - [ ] **Sender Verification**: Validate SPF, DKIM, DMARC headers
-- [ ] **Database Integration**: Swap in-memory history for SQLAlchemy + PostgreSQL
+- [x] **Database Integration**: PostgreSQL history via SQLAlchemy 2 + Alembic (`docs/DATABASE.md`)
+- [ ] **Stats rollups / keyset pagination**: For history beyond ~100k analyses (see `docs/DATABASE_OPERATIONS.md`)
 - [ ] **Caching**: Redis caching for repeated URLs
 - [x] **Analyst Dashboard**: Web console for analysis, history, and reporting (`frontend/`)
 - [ ] **Analyst Verdicts**: Mark analyses as confirmed phishing / false positive
@@ -498,9 +556,10 @@ Recommendations:
 
 ## Technologies Used
 
-- **Python 3.9+** – Core language
+- **Python 3.11+** – Core language
 - **Flask 3.1** – Web framework
 - **Anthropic Claude API** – Optional AI analysis (Haiku 4.5)
+- **PostgreSQL + SQLAlchemy 2 + Alembic + psycopg 3** – Persistent history and migrations (optional in development)
 - **pytest** – Testing framework
 - **stdlib only** – Core analysis (no external dependencies for URL/keyword analysis)
 - **React 19 + TypeScript + Vite** – Web console (React Router for navigation; charts are hand-built SVG)
@@ -513,9 +572,11 @@ Recommendations:
 - ✅ URL parsing uses standard library `urllib.parse` with safe fallbacks
 - ✅ Input validation on all route endpoints
 - ✅ Comprehensive error handling with consistent JSON responses
-- ✅ No SQL injection risk (not using SQL or ORM until database is added)
+- ✅ All SQL uses bound parameters (SQLAlchemy); search input is LIKE-escaped and matched literally
+- ✅ Least-privilege database roles: the runtime role cannot UPDATE, TRUNCATE or change the schema; migrations use a separate owner role
+- ✅ Database URLs, credentials, SQL and driver errors never appear in API responses; logs carry only `host:port/db` and error types, never parameters
 - ✅ Analysis never dereferences submitted URLs (no DNS/HTTP/redirects), so there is no SSRF path
-- ⚠️ History keeps **full message text in process memory** when `STORE_ANALYSIS_HISTORY` is on (the development default). It is unauthenticated, so keep `ENABLE_HISTORY_ENDPOINTS=false` (the production default) on any shared deployment.
+- ⚠️ History keeps **full message text** (in process memory, or in PostgreSQL when configured) when `STORE_ANALYSIS_HISTORY` is on (the development default). It is unauthenticated, so keep `ENABLE_HISTORY_ENDPOINTS=false` (the production default) on any shared deployment. Database backups contain the same personal data.
 - ⚠️ The rate limiter is per-process and keys on the client address. Behind a reverse proxy, all clients share one address unless the proxy's address handling is configured.
 
 ## Contributing

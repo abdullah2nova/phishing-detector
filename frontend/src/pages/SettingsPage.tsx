@@ -11,7 +11,18 @@ import { ToggleGroup } from '../components/ui/ToggleGroup'
 import { useApiQuery } from '../hooks/useApiQuery'
 import { API_BASE_URL } from '../services/api/client'
 import { getStats } from '../services/api/endpoints'
+import type { StatsResponse } from '../types/api'
 import { formatNumber } from '../utils/format'
+import { plural } from '../utils/plural'
+
+/** How much history the backend keeps: an item cap (memory) or a retention period (database). */
+function storageLimit(storage: StatsResponse['storage']): string {
+  if (storage.max_items != null) return `up to ${formatNumber(storage.max_items)} records`
+  if (storage.retention_days) {
+    return `kept ${formatNumber(storage.retention_days)} ${plural(storage.retention_days, 'day')} by retention policy`
+  }
+  return 'kept until an operator purges them'
+}
 
 const TIME_OPTIONS = [
   { value: 'local', label: 'Local time' },
@@ -146,8 +157,8 @@ export function SettingsPage() {
                   <>
                     <dt>History storage</dt>
                     <dd>
-                      {historyProbe.data.storage.persistent ? 'Persistent' : 'In memory — cleared on restart'} · up to{' '}
-                      {formatNumber(historyProbe.data.storage.max_items)} records ·{' '}
+                      {historyProbe.data.storage.persistent ? 'Persistent' : 'In memory — cleared on restart'} ·{' '}
+                      {storageLimit(historyProbe.data.storage)} ·{' '}
                       {formatNumber(historyProbe.data.total_analyzed)} stored now
                     </dd>
                   </>
@@ -179,7 +190,8 @@ export function SettingsPage() {
               <li>
                 <Icon name="database" size={14} />
                 <span>
-                  When history is enabled, the backend keeps full message text in memory. Disable it with{' '}
+                  When history is enabled, the backend stores full message text (in memory, or in PostgreSQL when
+                  configured). Disable it with{' '}
                   <code>STORE_ANALYSIS_HISTORY=false</code> for sensitive data.
                 </span>
               </li>

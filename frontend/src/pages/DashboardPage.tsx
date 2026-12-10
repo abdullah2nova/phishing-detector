@@ -234,8 +234,8 @@ export function DashboardPage() {
 
         {data && (
           <Notice>
-            Figures cover the {formatNumber(data.total_analyzed)} analyses in the backend's {data.storage.backend}{' '}
-            store (most recent {formatNumber(data.storage.max_items)} kept).
+            Figures cover the {formatNumber(data.total_analyzed)} analyses in the backend's {data.storage.backend} store
+            {data.storage.max_items != null ? ` (most recent ${formatNumber(data.storage.max_items)} kept).` : '.'}
             {!data.storage.persistent && ' History is not persistent and resets when the API server restarts.'}
           </Notice>
         )}

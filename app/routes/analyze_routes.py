@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from flask import Blueprint, current_app, jsonify, request
 
-from app.services.history_service import get_history_store
+from app.services.history_service import save_to_history
 from app.services.threat_classifier import classify_message
 from app.utils.validators import require_json_object, require_string_field
 
@@ -24,7 +24,6 @@ def analyze_message_route():
     )
 
     result = classify_message(message, request_timeout=current_app.config["REQUEST_TIMEOUT"])
-    if current_app.config["STORE_ANALYSIS_HISTORY"]:
-        get_history_store().add(result)
+    save_to_history(result)
 
     return jsonify(result.to_dict()), 200

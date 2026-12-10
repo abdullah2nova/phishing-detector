@@ -47,3 +47,8 @@ htmlcov/
 # OS
 Thumbs.db
 *.log
+
+# Database backups contain analyzed messages (personal data): never commit them
+backups/
+*.dump
+*.backup

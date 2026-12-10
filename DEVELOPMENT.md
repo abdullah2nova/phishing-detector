@@ -56,7 +56,8 @@ app/
 │   ├── phishing_analyzer.py    # Keyword + pattern analysis
 │   ├── url_analyzer.py         # URL extraction + scoring
 │   ├── threat_classifier.py    # Orchestrator + AI integration
-│   └── history_service.py      # In-memory store (easily swappable)
+│   └── history_service.py      # Backend selection + in-memory store
+├── db/                         # PostgreSQL: models, repository, engine, CLI
 ├── models/
 │   ├── __init__.py
 │   └── analysis_result.py      # Dataclasses for JSON responses
@@ -69,7 +70,9 @@ app/
 config.py                        # App configuration
 run.py                          # Entry point
 requirements.txt                # Dependencies
-tests/                          # Test suite (49 tests)
+tests/                          # Test suite (see README for counts)
+migrations/                     # Alembic migrations (flask db ...)
+docs/                           # Database architecture, setup, operations
 examples.py                     # Demo script
 README.md                       # User documentation
 .gitignore                      # VCS exclusions
@@ -205,29 +208,42 @@ class AnalysisResult:
 - Verify overall score logic (max of layers)
 - Run full test suite
 
-## Swapping in a Database
+## History Persistence (memory or PostgreSQL)
 
-History currently lives in process memory (`InMemoryHistoryStore` in `app/services/history_service.py`). Each Flask app gets its own store from the application factory:
+History has one interface and two implementations. The application factory
+picks one through `create_history_store(app)` in
+`app/services/history_service.py`:
 
-```python
-# app/__init__.py
-app.extensions["history_store"] = init_history_store(app.config["MAX_HISTORY_ITEMS"])
-```
+| Backend | Class | Selected when |
+|---|---|---|
+| memory | `InMemoryHistoryStore` (`app/services/history_service.py`) | `HISTORY_BACKEND=memory`, or no `DATABASE_URL` |
+| PostgreSQL | `PostgresHistoryStore` (`app/db/history_repository.py`) | `HISTORY_BACKEND=database`, or `DATABASE_URL` set |
 
-Routes reach it only through `get_history_store()`, and depend only on this interface:
+Routes reach the store only through `get_history_store()` and `save_to_history()`, and depend only on this interface:
 
 | Method | Used by |
 |---|---|
-| `add(record)` | `/api/analyze`, `/api/url-check` (when `STORE_ANALYSIS_HISTORY` is true) |
+| `add(record, processing_time_ms=None)` | `save_to_history()` ← `/api/analyze`, `/api/url-check` (when `STORE_ANALYSIS_HISTORY` is true) |
 | `query(record_type=, levels=, search=, limit=, offset=) -> (records, total)` | `/api/history` |
 | `stats(days=) -> dict` | `/api/stats` |
 | `recent(limit)` | kept for compatibility |
 
-A record is either an `AnalysisResult` (`record_type == "message"`) or a `UrlScanResult` (`record_type == "url"`). Both expose `id`, `created_at`, `overall_score`, `overall_level`, `searchable_text()` and `to_dict()`.
+A record is either an `AnalysisResult` (`record_type == "message"`) or a
+`UrlScanResult` (`record_type == "url"`). Both expose `id`, `created_at`,
+`overall_score`, `overall_level`, `searchable_text()` and `to_dict()`. The
+PostgreSQL store returns `StoredAnalysis` read models whose `to_dict()` is
+identical to the original response.
 
-**To add a database:** implement a store with the same methods (e.g. `SqlHistoryStore`), return it from `init_history_store()` when `DATABASE_URL` is configured, and report `"storage": {"backend": "sql", "persistent": true, ...}` from `stats()` so the web console stops warning that history resets on restart. Run `tests/test_history_api.py` against the new store.
+**Rules for persistence code:**
+- All SQL lives in `app/db/history_repository.py`; routes and services never import SQLAlchemy.
+- Wrap driver errors in `StorageUnavailableError` (HTTP 503, generic message). Never return or log SQL, parameters or URLs.
+- Reads select columns explicitly; no lazy-loaded relationships. A history page is two statements, and a test enforces it.
+- Schema changes go through `app/db/models.py` plus a reviewed migration (`flask --app wsgi db revision -m "..." --autogenerate`). See `docs/DATABASE_OPERATIONS.md`.
+- New behavior needs tests in both suites. `tests/test_postgres_history.py` re-runs `tests/test_history_api.py` against PostgreSQL by subclassing it.
 
-**Privacy:** persisting history means storing full message text at rest. Decide on retention, encryption, and access control (authentication on `/api/history`) before enabling it outside a single-user local setup.
+**Privacy:** persisted history stores full message text at rest. Retention is
+explicit (`flask history purge`), and the history endpoints have no
+authentication. Keep them disabled outside a single-user local setup.
 
 ## Testing Strategy
 
@@ -296,7 +312,7 @@ PhishGuard is designed for low-latency analysis:
 1. **Caching**: Results for identical messages could be cached
 2. **Parallel Scoring**: URL scoring could run in parallel with keyword analysis
 3. **Lazy Loading**: AI analysis could be optional and deferred
-4. **Database Indexing**: When database is added, index by created_at and level
+4. **Database Indexing**: Implemented. See `docs/DATABASE.md` for the indexes and measured query plans
 
 ## Deployment
 
@@ -311,10 +327,12 @@ python run.py
 ### Production
 
 ```bash
-export FLASK_DEBUG=false
-export ANTHROPIC_API_KEY=sk-ant-...
-gunicorn -w 4 -b 0.0.0.0:5000 run:app
+export APP_ENV=production SECRET_KEY=... DATABASE_URL=postgresql://phishguard_app:...@db:5432/phishguard
+flask --app wsgi db upgrade        # one-off job, with MIGRATION_DATABASE_URL (owner role)
+gunicorn -w 4 -b 0.0.0.0:5000 wsgi:app
 ```
+
+Each worker process has its own pool: keep `4 × (DB_POOL_SIZE + DB_MAX_OVERFLOW)` below the server's connection limit. Use `/health` for liveness and `/health/ready` for readiness.
 
 ### Docker
 
