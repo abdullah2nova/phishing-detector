@@ -207,61 +207,27 @@ class AnalysisResult:
 
 ## Swapping in a Database
 
-PhishGuard is designed for easy database integration:
-
-### Current: In-Memory Store
+History currently lives in process memory (`InMemoryHistoryStore` in `app/services/history_service.py`). Each Flask app gets its own store from the application factory:
 
 ```python
-# app/services/history_service.py
-history_store = InMemoryHistoryStore()
+# app/__init__.py
+app.extensions["history_store"] = init_history_store(app.config["MAX_HISTORY_ITEMS"])
 ```
 
-### To Add a Database:
+Routes reach it only through `get_history_store()`, and depend only on this interface:
 
-**Step 1:** Create a new store class in `app/services/history_service.py`:
+| Method | Used by |
+|---|---|
+| `add(record)` | `/api/analyze`, `/api/url-check` (when `STORE_ANALYSIS_HISTORY` is true) |
+| `query(record_type=, levels=, search=, limit=, offset=) -> (records, total)` | `/api/history` |
+| `stats(days=) -> dict` | `/api/stats` |
+| `recent(limit)` | kept for compatibility |
 
-```python
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+A record is either an `AnalysisResult` (`record_type == "message"`) or a `UrlScanResult` (`record_type == "url"`). Both expose `id`, `created_at`, `overall_score`, `overall_level`, `searchable_text()` and `to_dict()`.
 
-class SqlHistoryStore:
-    def __init__(self, connection_string: str):
-        self.engine = create_engine(connection_string)
-        self.Session = sessionmaker(bind=self.engine)
-    
-    def add(self, result: AnalysisResult) -> None:
-        """Store an analysis result in the database."""
-        session = self.Session()
-        # Convert AnalysisResult to ORM model and insert
-        session.commit()
-    
-    def recent(self, limit: int = 50) -> list[AnalysisResult]:
-        """Retrieve recent analyses from the database."""
-        session = self.Session()
-        # Query and convert back to AnalysisResult
-        return results
-    
-    def stats(self) -> dict[str, object]:
-        """Get aggregate statistics from the database."""
-        session = self.Session()
-        # Run aggregation queries
-        return stats
-```
+**To add a database:** implement a store with the same methods (e.g. `SqlHistoryStore`), return it from `init_history_store()` when `DATABASE_URL` is configured, and report `"storage": {"backend": "sql", "persistent": true, ...}` from `stats()` so the web console stops warning that history resets on restart. Run `tests/test_history_api.py` against the new store.
 
-**Step 2:** Swap the singleton:
-
-```python
-# At the bottom of history_service.py
-if os.environ.get("DATABASE_URL"):
-    history_store = SqlHistoryStore(os.environ["DATABASE_URL"])
-else:
-    history_store = InMemoryHistoryStore()
-```
-
-**Step 3:** No other changes needed!
-
-Routes and services already use only the `history_store` singleton and its interface
-(`add`, `recent`, `stats`). The swap is completely transparent.
+**Privacy:** persisting history means storing full message text at rest. Decide on retention, encryption, and access control (authentication on `/api/history`) before enabling it outside a single-user local setup.
 
 ## Testing Strategy
 

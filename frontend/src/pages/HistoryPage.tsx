@@ -1,0 +1,287 @@
+import { useEffect, useId, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { usePreferences } from '../app/preferences'
+import { HistoryDetail } from '../components/history/HistoryDetail'
+import { HistoryTable } from '../components/history/HistoryTable'
+import { Button } from '../components/ui/Button'
+import { Card } from '../components/ui/Card'
+import { Icon } from '../components/ui/Icon'
+import { Notice } from '../components/ui/Notice'
+import { PageHeader } from '../components/ui/PageHeader'
+import { EmptyState, ErrorState, HistoryDisabledState, SkeletonRows } from '../components/ui/StateViews'
+import { ToggleGroup } from '../components/ui/ToggleGroup'
+import { useApiQuery } from '../hooks/useApiQuery'
+import { useDebouncedValue } from '../hooks/useDebouncedValue'
+import { getHistory } from '../services/api/endpoints'
+import { RISK_LEVELS, type RecordType, type RiskLevel } from '../types/api'
+import { formatNumber } from '../utils/format'
+import { plural } from '../utils/plural'
+import { RISK_META } from '../utils/risk'
+
+type TypeFilter = 'all' | RecordType
+
+const TYPE_OPTIONS = [
+  { value: 'all', label: 'All' },
+  { value: 'message', label: 'Messages' },
+  { value: 'url', label: 'URL scans' },
+] as const
+
+const MAX_SEARCH_LENGTH = 200
+
+function parseType(value: string | null): TypeFilter {
+  return value === 'message' || value === 'url' ? value : 'all'
+}
+
+function parseLevels(value: string | null): RiskLevel[] {
+  const requested = (value ?? '').split(',').map((part) => part.trim().toUpperCase())
+  return RISK_LEVELS.filter((level) => requested.includes(level))
+}
+
+function parsePage(value: string | null): number {
+  const page = Number.parseInt(value ?? '', 10)
+  return Number.isFinite(page) && page > 0 ? page : 1
+}
+
+export function HistoryPage() {
+  const { preferences } = usePreferences()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const searchId = useId()
+
+  const type = parseType(searchParams.get('type'))
+  const levels = parseLevels(searchParams.get('level'))
+  const page = parsePage(searchParams.get('page'))
+  const selectedId = searchParams.get('id')
+  const urlQuery = (searchParams.get('q') ?? '').slice(0, MAX_SEARCH_LENGTH)
+
+  // The search box is local state for responsive typing; it is committed to the URL after a pause.
+  const [searchInput, setSearchInput] = useState(urlQuery)
+  const debouncedSearch = useDebouncedValue(searchInput.trim(), 300)
+
+  function updateParams(changes: Record<string, string | null>, resetPage = true) {
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current)
+        for (const [key, value] of Object.entries(changes)) {
+          if (value === null || value === '') next.delete(key)
+          else next.set(key, value)
+        }
+        if (resetPage) next.delete('page')
+        return next
+      },
+      { replace: true },
+    )
+  }
+
+  useEffect(() => {
+    // Commit only once typing has settled, so a stale debounced value can never
+    // overwrite a newer change (e.g. "Clear filters").
+    if (debouncedSearch !== searchInput.trim() || debouncedSearch === urlQuery) return
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current)
+        if (debouncedSearch) next.set('q', debouncedSearch)
+        else next.delete('q')
+        next.delete('page')
+        return next
+      },
+      { replace: true },
+    )
+  }, [debouncedSearch, searchInput, urlQuery, setSearchParams])
+
+  const pageSize = preferences.historyPageSize
+  const offset = (page - 1) * pageSize
+  const queryKey = JSON.stringify({ type, levels, q: urlQuery, offset, pageSize })
+  const history = useApiQuery(queryKey, (signal) =>
+    getHistory({ type: type === 'all' ? undefined : type, levels, q: urlQuery, limit: pageSize, offset }, signal),
+  )
+
+  const data = history.data
+  const total = data?.total ?? 0
+  const pageCount = Math.max(1, Math.ceil(total / pageSize))
+  const selected = data?.results.find((record) => record.id === selectedId) ?? null
+  const filtersActive = type !== 'all' || levels.length > 0 || urlQuery !== ''
+
+  function toggleLevel(level: RiskLevel) {
+    const next = levels.includes(level) ? levels.filter((item) => item !== level) : [...levels, level]
+    updateParams({ level: next.join(',') })
+  }
+
+  function clearFilters() {
+    setSearchInput('')
+    setSearchParams(new URLSearchParams(selectedId ? { id: selectedId } : {}), { replace: true })
+  }
+
+  if (history.error?.isFeatureDisabled) {
+    return (
+      <>
+        <PageHeader eyebrow="Investigate" title="Analysis History" />
+        <Card>
+          <HistoryDisabledState />
+        </Card>
+      </>
+    )
+  }
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="Investigate"
+        title="Analysis History"
+        description="Every message analysis and URL scan recorded by the backend, newest first."
+        actions={
+          <Button icon="refresh" onClick={history.reload} loading={history.isLoading && Boolean(data)}>
+            Refresh
+          </Button>
+        }
+      />
+
+      <div className="stack">
+        <Card>
+          <div className="row" style={{ alignItems: 'flex-end', gap: 'var(--space-4)' }}>
+            <div className="field" style={{ flex: '1 1 260px' }}>
+              <label className="field__label" htmlFor={searchId}>
+                Search
+              </label>
+              <div className="input-with-icon">
+                <Icon name="search" />
+                <input
+                  id={searchId}
+                  className="input"
+                  type="search"
+                  value={searchInput}
+                  maxLength={MAX_SEARCH_LENGTH}
+                  onChange={(event) => setSearchInput(event.target.value)}
+                  placeholder="Text in a message, URL, or hostname"
+                />
+              </div>
+            </div>
+            <div className="field">
+              <span className="field__label" id={`${searchId}-type`}>
+                Type
+              </span>
+              <ToggleGroup
+                label="Analysis type"
+                options={TYPE_OPTIONS}
+                value={type}
+                onChange={(value) => updateParams({ type: value === 'all' ? null : value })}
+              />
+            </div>
+            <div className="field">
+              <span className="field__label">Risk level</span>
+              <div className="toggle-group" role="group" aria-label="Risk level filter">
+                {RISK_LEVELS.map((level) => (
+                  <button
+                    key={level}
+                    type="button"
+                    className="toggle-group__item"
+                    aria-pressed={levels.includes(level)}
+                    onClick={() => toggleLevel(level)}
+                  >
+                    <span className="legend__item">
+                      <span className={`legend__swatch swatch--${RISK_META[level].tone}`} aria-hidden="true" />
+                      {RISK_META[level].short}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+            {filtersActive && (
+              <Button variant="ghost" icon="x" onClick={clearFilters}>
+                Clear filters
+              </Button>
+            )}
+          </div>
+        </Card>
+
+        <div className="grid grid--main-side">
+          <Card
+            flush
+            title="Records"
+            subtitle={
+              data ? `${formatNumber(total)} matching ${plural(total, 'record')}` : history.isLoading ? 'Loading…' : undefined
+            }
+          >
+            {history.error ? (
+              <ErrorState error={history.error} onRetry={history.reload} />
+            ) : !data ? (
+              <SkeletonRows rows={6} label="Loading history" />
+            ) : data.results.length === 0 ? (
+              filtersActive ? (
+                <EmptyState icon="search" title="No records match these filters" action={<Button onClick={clearFilters}>Clear filters</Button>} />
+              ) : (
+                <EmptyState title="No analyses recorded yet">
+                  Run a message analysis or URL scan and it will appear here.
+                </EmptyState>
+              )
+            ) : (
+              <>
+                <div aria-busy={history.isLoading} style={{ opacity: history.isLoading ? 0.6 : 1 }}>
+                  <HistoryTable
+                    caption="Analysis history"
+                    records={data.results}
+                    selectedId={selectedId}
+                    onSelect={(record) => updateParams({ id: record.id }, false)}
+                  />
+                </div>
+                <nav className="pagination" aria-label="History pages">
+                  <span className="tabular">
+                    {formatNumber(offset + 1)}–{formatNumber(offset + data.count)} of {formatNumber(total)}
+                  </span>
+                  <div className="row">
+                    <Button
+                      size="sm"
+                      disabled={page <= 1}
+                      onClick={() => updateParams({ page: String(page - 1) }, false)}
+                    >
+                      Previous
+                    </Button>
+                    <span className="tabular">
+                      Page {page} of {pageCount}
+                    </span>
+                    <Button
+                      size="sm"
+                      disabled={page >= pageCount}
+                      onClick={() => updateParams({ page: String(page + 1) }, false)}
+                    >
+                      Next
+                    </Button>
+                  </div>
+                </nav>
+              </>
+            )}
+          </Card>
+
+          <div className="detail-panel">
+            <Card
+              title="Details"
+              actions={
+                selected ? (
+                  <Button variant="ghost" size="sm" icon="x" onClick={() => updateParams({ id: null }, false)}>
+                    Close
+                  </Button>
+                ) : undefined
+              }
+            >
+              {selected ? (
+                <HistoryDetail record={selected} />
+              ) : selectedId && data ? (
+                <EmptyState compact icon="search" title="Record not on this page">
+                  It may be filtered out, on another page, or no longer in the server's in-memory history.
+                </EmptyState>
+              ) : (
+                <EmptyState compact icon="eye" title="Select a record">
+                  Choose a row to see the full analysis.
+                </EmptyState>
+              )}
+            </Card>
+          </div>
+        </div>
+
+        <Notice>
+          History is held in the backend's memory, capped at a fixed number of records, and cleared when the server
+          restarts. It contains the full text of analyzed messages.
+        </Notice>
+      </div>
+    </>
+  )
+}

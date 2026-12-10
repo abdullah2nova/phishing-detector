@@ -124,8 +124,16 @@ class AnalysisResult:
     recommendations: list[str]
     analysis_version: str = "message-rules-v2"
 
+    # Discriminator shared with UrlScanResult so history can hold both kinds.
+    # Deliberately unannotated: it is a class constant, not a dataclass field.
+    record_type = "message"
+
+    def searchable_text(self) -> str:
+        return self.message
+
     def to_dict(self) -> dict:
         return {
+            "type": self.record_type,
             "id": self.id,
             "created_at": self.created_at,
             "message": self.message,
@@ -147,4 +155,41 @@ class AnalysisResult:
                 "version": self.analysis_version,
                 "engine": "rule-based heuristic risk analysis",
             },
+        }
+
+
+@dataclass
+class UrlScanResult:
+    """A standalone /api/url-check scan, recorded alongside message analyses.
+
+    The finding itself is unchanged; this wrapper only adds the identity and
+    timestamp needed for history, plus ``overall_*`` accessors so history and
+    statistics can treat both record kinds uniformly.
+    """
+
+    id: str
+    created_at: str
+    finding: UrlFinding
+
+    record_type = "url"
+
+    @property
+    def overall_score(self) -> int:
+        return self.finding.score
+
+    @property
+    def overall_level(self) -> str:
+        return self.finding.level
+
+    def searchable_text(self) -> str:
+        return " ".join(
+            part for part in (self.finding.url, self.finding.normalized_url, self.finding.hostname) if part
+        )
+
+    def to_dict(self) -> dict:
+        return {
+            "type": self.record_type,
+            "id": self.id,
+            "created_at": self.created_at,
+            **self.finding.to_dict(),
         }

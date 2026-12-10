@@ -1,6 +1,18 @@
-# PhishGuard: Explainable Phishing URL Detection
+# Phishing Guard: Explainable Phishing Detection
 
-A production-oriented Flask backend for phishing and social-engineering detection using layered rule-based heuristics and optional AI-powered semantic analysis.
+A phishing and social-engineering detection platform: a Flask API that uses layered rule-based heuristics plus optional AI-powered semantic analysis, and a React + TypeScript analyst console (`frontend/`) for investigating messages and URLs, reviewing history, and reporting on trends.
+
+> **Quick start (Windows, two terminals)**
+> ```powershell
+> # Terminal 1 — API on http://127.0.0.1:5000
+> .venv\Scripts\activate
+> python run.py
+>
+> # Terminal 2 — web console on http://localhost:5173
+> cd frontend
+> npm install
+> npm run dev
+> ```
 
 ## Problem
 
@@ -26,7 +38,9 @@ Every score includes detailed reasoning, making verdicts transparent and auditab
 - ✅ **Typosquatting** – Edit-distance matching against known brands
 - ✅ **Optional AI** – Calls Claude Haiku 4.5 when API key is configured; works perfectly without it
 - ✅ **RESTful API** – JSON-based message and URL analysis endpoints
-- ✅ **History Tracking** – Maintains analysis history (in-memory; ready for database swap)
+- ✅ **History Tracking** – Message analyses *and* URL scans, filterable by type, risk level, and text (in-memory; resets on restart; ready for database swap)
+- ✅ **Reporting Data** – `/api/stats` provides per-type breakdowns, a daily timeline, tactic and indicator counts
+- ✅ **Analyst Web Console** – Dashboard, Message Analyzer, URL Scanner, History, Threat Reports, Settings (see [Web console](#web-console))
 - ✅ **Production-Ready Architecture** – Clean separation of concerns, error handling, type hints
 
 ## How It Works
@@ -108,23 +122,40 @@ phishguard_api/
 │   │   ├── stats_routes.py       # GET /api/stats
 │   │   └── index_routes.py       # GET / (status page)
 │   ├── services/                 # Business logic
-│   │   ├── url_analyzer.py       # URL extraction & scoring
+│   │   ├── url_analyzer.py       # URL extraction from message text (+ legacy URL scorer)
+│   │   ├── url_intelligence.py   # Offline URL engine: normalize → features → signals → score
+│   │   ├── brand_intelligence.py # Brand-domain reference, impersonation & typosquatting
 │   │   ├── phishing_analyzer.py  # Message-level analysis
 │   │   ├── threat_classifier.py  # Orchestrator + AI integration
-│   │   └── history_service.py    # Persistence layer (swappable)
+│   │   └── history_service.py    # History store, filtering, statistics (swappable)
 │   ├── models/                   # Data models
 │   │   └── analysis_result.py    # Dataclasses for JSON responses
+│   ├── security.py               # Request IDs, size/rate limits, security headers, CORS
 │   └── utils/
 │       ├── errors.py             # Exception hierarchy
 │       ├── scoring.py            # Risk level mapping
 │       └── validators.py         # Input validation
-├── tests/                        # Comprehensive test suite (pytest)
+├── tests/                        # Backend test suite (pytest)
 │   ├── test_url_analyzer.py
 │   ├── test_phishing_analyzer.py
 │   ├── test_threat_classifier.py
-│   └── test_routes.py
+│   ├── test_routes.py
+│   ├── test_security.py
+│   └── test_history_api.py       # Unified history, filters, stats
+├── frontend/                     # React + TypeScript web console (Vite)
+│   └── src/
+│       ├── app/                  # App root, routing, preferences & API-status providers
+│       ├── pages/                # One component per route
+│       ├── components/           # layout/, ui/, charts/, analysis/, history/
+│       ├── services/api/         # Central API client, typed endpoints, error model
+│       ├── hooks/                # Data fetching (query/mutation), debounce
+│       ├── types/api.ts          # Types mirroring the Flask serializers
+│       ├── utils/                # Formatting, validation, risk metadata, safe text helpers
+│       ├── styles/               # Design tokens, layout, components
+│       └── test/                 # Vitest + Testing Library suites and fixtures
 ├── config.py                     # Environment config
-├── run.py                        # Entry point
+├── run.py                        # Development entry point
+├── wsgi.py                       # Production WSGI entry point
 ├── requirements.txt              # Dependencies
 ├── .gitignore                    # VCS exclusions
 └── README.md                     # This file
@@ -224,62 +255,134 @@ Analyze a message for phishing/social-engineering risk.
 }
 ```
 
+The response also carries `"type": "message"`. Each entry in `urls` is a full URL finding (see below).
+
 #### POST /api/url-check
-Analyze a single URL.
+Analyze a single URL **offline**. The server never requests, resolves, or follows the URL, so there is no SSRF surface. `javascript:`, `data:`, `file:` and other non-http(s) schemes, embedded credentials, whitespace and control characters are rejected with `400`.
 
 **Request:**
 ```json
-{
-  "url": "http://amazon-verify.com/orders"
-}
+{ "url": "http://paypal-secure-login.tk/verify" }
 ```
 
-**Response:**
+**Response** (abridged real output; `features` omitted):
 ```json
 {
-  "url": "http://amazon-verify.com/orders",
-  "hostname": "amazon-verify.com",
-  "score": 50,
+  "type": "url",
+  "id": "9f2c…",
+  "created_at": "2026-12-10T18:07:54.177172+00:00",
+  "url": "http://paypal-secure-login.tk/verify",
+  "normalized_url": "http://paypal-secure-login.tk/verify",
+  "hostname": "paypal-secure-login.tk",
+  "score": 65,
   "level": "HIGH",
-  "reasons": [
-    "Contains suspicious terms: verify.",
-    "May imitate the Amazon brand without using its official domain."
-  ]
+  "classification": "PHISHING",
+  "confidence": "medium",
+  "signals": [
+    { "type": "brand_impersonation", "severity": "HIGH", "weight": 35, "confidence": "high",
+      "title": "Possible brand impersonation",
+      "description": "A known brand name appears in a hostname outside its configured official domains.",
+      "evidence": "paypal in paypal-secure-login.tk", "source": "local_heuristic" }
+  ],
+  "explanation": "Multiple phishing indicators were detected: …",
+  "recommendation": "Do not open the link or enter credentials. Verify the organization through a trusted channel.",
+  "reasons": ["…legacy human-readable reasons…"],
+  "analysis_version": "url-rules-v2"
 }
 ```
 
-#### GET /api/history?limit=50
-Retrieve recent analysis results (newest first).
+`classification` is `PHISHING`, `SUSPICIOUS` or `UNKNOWN`. `UNKNOWN` means there is too little local evidence either way. It never means "safe". Scans are stored in history when `STORE_ANALYSIS_HISTORY` is enabled.
 
-**Response:**
-```json
-[
-  {
-    "id": "...",
-    "created_at": "...",
-    "message": "...",
-    "overall_score": ...,
-    "overall_level": "...",
-    ...
-  }
-]
-```
+#### GET /api/history
+Recent message analyses and URL scans, newest first. Available only when `ENABLE_HISTORY_ENDPOINTS` is true (it returns `404` otherwise, which is the production default).
 
-#### GET /api/stats
-Get aggregate statistics.
+| Query param | Values | Default |
+|---|---|---|
+| `limit` | 1–200 | 50 |
+| `offset` | ≥ 0 | 0 |
+| `type` | `message` or `url` | all |
+| `level` | comma-separated `LOW,MEDIUM,HIGH` | all |
+| `q` | literal, case-insensitive text match on message text, URL or hostname (≤ 200 chars) | none |
+
+An invalid `type`, `level` or `q` returns `400 INVALID_INPUT`.
 
 **Response:**
 ```json
 {
-  "total_analyzed": 1453,
-  "by_level": {
-    "LOW": 812,
-    "MEDIUM": 456,
-    "HIGH": 185
-  },
-  "average_score": 28.5
+  "count": 2,
+  "total": 7,
+  "offset": 0,
+  "limit": 2,
+  "results": [ { "type": "url", "id": "…", "...": "…" }, { "type": "message", "id": "…", "...": "…" } ]
 }
 ```
+
+#### GET /api/stats?days=14
+Aggregates over stored history. `days` (1–90, default 14) sets the timeline window. The first three keys are the original contract and are unchanged.
+
+```json
+{
+  "total_analyzed": 3,
+  "by_level": { "HIGH": 2, "LOW": 1 },
+  "average_score": 48.3,
+  "by_type": {
+    "message": { "total": 1, "by_level": { "LOW": 0, "MEDIUM": 0, "HIGH": 1 }, "average_score": 80.0 },
+    "url":     { "total": 2, "by_level": { "LOW": 1, "MEDIUM": 0, "HIGH": 1 }, "average_score": 32.5 }
+  },
+  "timeline": {
+    "days": 14, "timezone": "UTC",
+    "series": [ { "date": "2026-12-10", "total": 3,
+                  "by_level": { "LOW": 1, "MEDIUM": 0, "HIGH": 2 },
+                  "by_type": { "message": 1, "url": 2 } } ]
+  },
+  "message_patterns": [ { "category": "Urgency tactics", "count": 1 } ],
+  "url_signals": [ { "type": "typosquatting", "title": "Possible typosquatting", "count": 1 } ],
+  "url_classifications": { "PHISHING": 1, "SUSPICIOUS": 1, "UNKNOWN": 1 },
+  "urls_analyzed": 3,
+  "storage": { "backend": "memory", "persistent": false, "max_items": 1000 }
+}
+```
+
+`url_signals` and `url_classifications` count every URL finding: standalone scans plus links found inside messages. Only score-contributing (`weight > 0`) signals are counted.
+
+#### GET /health
+Minimal liveness check: `{"status": "ok"}`.
+
+## Web Console
+
+The `frontend/` app is a React 19 + TypeScript + Vite single-page application. Every figure and chart it shows comes from the API above; it contains no mock data.
+
+| Page | Route | Data source |
+|---|---|---|
+| Dashboard | `/` | `/api/stats`, `/api/history` |
+| Threat Reports | `/reports` | `/api/stats?days=7…90` (plus JSON export) |
+| Message Analyzer | `/analyze` | `POST /api/analyze` |
+| URL Scanner | `/scan` | `POST /api/url-check`, recent scans from `/api/history?type=url` |
+| Analysis History | `/history` | `/api/history` (filters are kept in the URL, so views can be shared) |
+| Settings | `/settings` | Local display preferences, plus backend status from `/health` and `/api/stats` |
+
+**How it connects.** In development the browser calls `/api/*` on the Vite origin, and Vite proxies those calls to Flask (`PHISHGUARD_API_TARGET`, default `http://127.0.0.1:5000`). No CORS configuration is needed. To serve the API from a different origin, set `VITE_API_BASE_URL` at build time and list the console's origin in the backend's `CORS_ORIGINS`. See `frontend/.env.example`.
+
+```bash
+cd frontend
+npm install
+npm run dev        # development server, http://localhost:5173
+npm test           # Vitest component and integration tests
+npm run lint       # ESLint
+npm run build      # type-check + production build into dist/
+npm run preview    # serve dist/ locally (same API proxy)
+```
+
+For deployment, serve `frontend/dist/` from a static host or reverse proxy that falls back to `index.html` for unknown paths (SPA routing) and routes `/api` and `/health` to the Flask WSGI app.
+
+**Security behavior of the console**
+- Never receives or stores API keys; the only `VITE_*` variable is the public API origin.
+- Renders submitted messages and URLs as plain text (no `dangerouslySetInnerHTML`), never as clickable links. Offers "Copy defanged" (`hxxps://evil[.]example`) for sharing.
+- Warns when text contains bidirectional-override or zero-width characters.
+- Sends requests without cookies (`credentials: 'omit'`), with timeouts and an `X-Request-ID`. Error states show the request ID for log correlation.
+- Validates input client-side for fast feedback only; the server remains the security boundary.
+- Keeps only display preferences in `localStorage`, and validates them on load.
+- Risk is never conveyed by color alone, and "Low" is never presented as "safe".
 
 ### Enable AI Analysis (Optional)
 
@@ -297,14 +400,15 @@ When configured, the `ai` field in responses will contain Claude's analysis inst
 Run the full test suite:
 
 ```bash
-# Using unittest (included)
-python -m unittest discover -s tests -v
+# Backend
+python -m pytest -v
+python -m pytest --cov=app --cov-report=html   # with coverage
 
-# Using pytest (if installed)
-pytest tests/ -v
-
-# With coverage
-pytest tests/ --cov=app --cov-report=html
+# Frontend
+cd frontend
+npm test
+npm run lint
+npm run build
 ```
 
 **Test Coverage:**
@@ -316,9 +420,13 @@ pytest tests/ --cov=app --cov-report=html
 - ✅ AI layer degradation (when key not set)
 - ✅ Overall score logic (max of layers)
 - ✅ HTTP routes (error handling, JSON shape, persistence)
+- ✅ Request hardening (size limits, rate limiting, CORS allow-list, dangerous URL schemes)
+- ✅ Unified history: URL scans recorded, filters, invalid-filter rejection, pagination, privacy flag
+- ✅ Statistics: original keys preserved, per-type breakdowns, UTC timeline, indicator counts
 - ✅ Edge cases (empty messages, malformed URLs, etc.)
+- ✅ Frontend: API client error and timeout handling, inert rendering of untrusted content, page flows against mocked API responses
 
-Current: **28 tests, 100% pass rate**
+Current: **94 backend tests** (`python -m pytest`) and **50 frontend tests** (`npm test`), all passing.
 
 ## Example Results
 
@@ -377,7 +485,9 @@ Recommendations:
 - [ ] **Sender Verification**: Validate SPF, DKIM, DMARC headers
 - [ ] **Database Integration**: Swap in-memory history for SQLAlchemy + PostgreSQL
 - [ ] **Caching**: Redis caching for repeated URLs
-- [ ] **Admin Dashboard**: UI for reviewing/marking analyses
+- [x] **Analyst Dashboard**: Web console for analysis, history, and reporting (`frontend/`)
+- [ ] **Analyst Verdicts**: Mark analyses as confirmed phishing / false positive
+- [ ] **Authentication**: Required before history can be exposed beyond localhost
 - [ ] **Batch Analysis**: Analyze multiple messages in one request
 - [ ] **Webhook Notifications**: Alert on HIGH-risk findings
 - [ ] **Custom Brand Lists**: Allow per-organization brand domains
@@ -393,6 +503,8 @@ Recommendations:
 - **Anthropic Claude API** – Optional AI analysis (Haiku 4.5)
 - **pytest** – Testing framework
 - **stdlib only** – Core analysis (no external dependencies for URL/keyword analysis)
+- **React 19 + TypeScript + Vite** – Web console (React Router for navigation; charts are hand-built SVG)
+- **Vitest + Testing Library** – Frontend tests
 
 ## Security Considerations
 
@@ -402,7 +514,9 @@ Recommendations:
 - ✅ Input validation on all route endpoints
 - ✅ Comprehensive error handling with consistent JSON responses
 - ✅ No SQL injection risk (not using SQL or ORM until database is added)
-- ✅ All analysis is read-only; no state mutations
+- ✅ Analysis never dereferences submitted URLs (no DNS/HTTP/redirects), so there is no SSRF path
+- ⚠️ History keeps **full message text in process memory** when `STORE_ANALYSIS_HISTORY` is on (the development default). It is unauthenticated, so keep `ENABLE_HISTORY_ENDPOINTS=false` (the production default) on any shared deployment.
+- ⚠️ The rate limiter is per-process and keys on the client address. Behind a reverse proxy, all clients share one address unless the proxy's address handling is configured.
 
 ## Contributing
 

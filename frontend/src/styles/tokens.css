@@ -1,0 +1,81 @@
+/*
+ * Design tokens. Dark-first; this product ships a single dark theme.
+ *
+ * Risk colors were validated (dataviz validate_palette.js, dark mode,
+ * surface #111a2b): lightness band, chroma floor, CVD separation,
+ * normal-vision floor and 3:1 contrast all pass. LOW is deliberately blue,
+ * not green: a low score is "no strong indicators", never "safe".
+ * Risk is never conveyed by color alone; every use pairs it with text + icon.
+ */
+:root {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --bg: #0a1020;
+  --surface-1: #111a2b;
+  --surface-2: #162236;
+  --surface-3: #1c2a42;
+  --surface-sunken: #0d1524;
+  --border: #22324d;
+  --border-strong: #2f4366;
+
+  /* Ink */
+  --text-1: #e6edf7;
+  --text-2: #a3b3cb;
+  --text-3: #8091ad;
+  --text-on-accent: #04121a;
+
+  /* Accent (interactive) */
+  --accent: #22b8cf;
+  --accent-strong: #4fd3e8;
+  --accent-soft: rgba(34, 184, 207, 0.12);
+  --accent-border: rgba(34, 184, 207, 0.45);
+  --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent-strong);
+
+  /* Risk (validated set) */
+  --risk-low: #4a86d4;
+  --risk-medium: #cf8d00;
+  --risk-high: #dc3c3d;
+  --risk-low-soft: rgba(74, 134, 212, 0.14);
+  --risk-medium-soft: rgba(207, 141, 0, 0.15);
+  --risk-high-soft: rgba(220, 60, 61, 0.15);
+  --risk-low-border: rgba(74, 134, 212, 0.45);
+  --risk-medium-border: rgba(207, 141, 0, 0.5);
+  --risk-high-border: rgba(220, 60, 61, 0.55);
+  --neutral-soft: rgba(163, 179, 203, 0.1);
+  --neutral-border: rgba(163, 179, 203, 0.3);
+
+  /* Single-series chart mark */
+  --series-1: #338ced;
+
+  /* Chart chrome */
+  --grid: #1f2d45;
+  --axis: #34486b;
+
+  /* Type */
+  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', sans-serif;
+  --font-mono: 'Cascadia Mono', 'Cascadia Code', Consolas, ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  --fs-xs: 0.75rem;
+  --fs-sm: 0.8125rem;
+  --fs-md: 0.875rem;
+  --fs-lg: 1rem;
+  --fs-xl: 1.25rem;
+  --fs-2xl: 1.5rem;
+  --fs-hero: 3rem;
+
+  /* Space & shape */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.45);
+
+  --sidebar-width: 248px;
+  --content-max: 1320px;
+}
