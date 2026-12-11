@@ -212,7 +212,7 @@ class TestIdentityConfiguration(unittest.TestCase):
 
     def _production(self, **overrides):
         attributes = {
-            "SECRET_KEY": "x" * 48,
+            "SECRET_KEY": secrets.token_urlsafe(48),
             "DATABASE_URL": "postgresql+psycopg://u:p@db/app",
             "HISTORY_BACKEND": None,
             "AUTH_ENABLED": None,

@@ -124,6 +124,14 @@ def _get_database_url(name: str) -> str | None:
     return normalize_database_url(os.environ.get(name), setting=name)
 
 
+# Values copied from documentation must never become a production signing key.
+SECRET_KEY_PLACEHOLDERS = frozenset({
+    "replace-with-a-random-secret-in-production",
+    "change-me", "changeme", "secret", "secret-key", "dev", "development",
+})
+MIN_PRODUCTION_SECRET_KEY_LENGTH = 32
+
+
 def resolve_history_backend(configured: str | None, database_url: str | None) -> str:
     """Pick the history backend: explicit setting first, else database when a URL is set."""
     if configured:
@@ -387,11 +395,17 @@ class ProductionConfig(BaseConfig):
     DB_SSLMODE = _get_choice("DB_SSLMODE", SSL_MODES, default="require")
     DB_REQUIRE_ROW_SECURITY = _get_flag("DB_REQUIRE_ROW_SECURITY", True)
     AUTH_COOKIE_SECURE = _get_bool("AUTH_COOKIE_SECURE", True)
+    # Production already requires Secure cookies, i.e. HTTPS. Browsers ignore
+    # the header on plain HTTP, so sending it by default cannot lock anyone out
+    # of an HTTP-only deployment; HSTS_ENABLED=false still turns it off.
+    HSTS_ENABLED = _get_flag("HSTS_ENABLED", True)
+
 
     @classmethod
     def validate(cls) -> None:
         if not cls.SECRET_KEY:
             raise RuntimeError("SECRET_KEY must be configured when APP_ENV=production.")
+        cls._validate_secret_key()
         super().validate()
         history_enabled = cls.STORE_ANALYSIS_HISTORY or cls.ENABLE_HISTORY_ENDPOINTS
         if history_enabled and cls.HISTORY_BACKEND is None and not cls.DATABASE_URL:
@@ -401,6 +415,24 @@ class ProductionConfig(BaseConfig):
                 "Set HISTORY_BACKEND=memory explicitly to accept non-persistent history."
             )
         cls._validate_production_identity()
+
+    @classmethod
+    def _validate_secret_key(cls) -> None:
+        """SECRET_KEY signs CSRF tokens: it must be a real random key, and its own key."""
+        import hmac
+
+        key = cls.SECRET_KEY or ""
+        generate = 'generate one with: python -c "import secrets; print(secrets.token_urlsafe(48))"'
+        if key.strip().lower() in SECRET_KEY_PLACEHOLDERS:
+            raise RuntimeError(f"SECRET_KEY is still a placeholder value; {generate}.")
+        # Length alone lets "xxxx..." through; a generated key never has so few distinct characters.
+        if len(key) < MIN_PRODUCTION_SECRET_KEY_LENGTH or len(set(key)) < 8:
+            raise RuntimeError(
+                f"SECRET_KEY must be at least {MIN_PRODUCTION_SECRET_KEY_LENGTH} random characters in production; "
+                f"{generate}."
+            )
+        if cls.DB_IDENTITY_KEY and hmac.compare_digest(key.encode(), cls.DB_IDENTITY_KEY.strip().encode()):
+            raise RuntimeError("SECRET_KEY and DB_IDENTITY_KEY must be different keys (docs/ENCRYPTION.md).")
 
     @classmethod
     def _validate_production_identity(cls) -> None:

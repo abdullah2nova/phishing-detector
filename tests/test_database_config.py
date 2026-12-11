@@ -30,6 +30,8 @@ from config import (
 
 SECRET = "s3cr3t-Pa55word"
 UNREACHABLE_URL = f"postgresql://phishguard_app:{SECRET}@127.0.0.1:1/phishguard_outage"
+# Production refuses weak or placeholder signing keys; a real one is generated per run.
+PRODUCTION_SECRET_KEY = secrets.token_urlsafe(48)
 
 
 class TestDatabaseUrlValidation(unittest.TestCase):
@@ -81,7 +83,7 @@ class TestConfigValidation(unittest.TestCase):
 
     def test_production_refuses_implicit_in_memory_history(self) -> None:
         class ImplicitMemory(ProductionConfig):
-            SECRET_KEY = "x"
+            SECRET_KEY = PRODUCTION_SECRET_KEY
             STORE_ANALYSIS_HISTORY = True
             HISTORY_BACKEND = None
             DATABASE_URL = None
@@ -92,19 +94,19 @@ class TestConfigValidation(unittest.TestCase):
 
     def test_production_accepts_database_or_explicit_memory_or_disabled_history(self) -> None:
         class WithDatabase(ProductionConfig):
-            SECRET_KEY = "x"
+            SECRET_KEY = PRODUCTION_SECRET_KEY
             STORE_ANALYSIS_HISTORY = True
             DATABASE_URL = "postgresql+psycopg://u:p@db/app"
             DB_IDENTITY_KEY = secrets.token_urlsafe(32)  # required with a database (migration 0004)
 
         class ExplicitMemory(ProductionConfig):
-            SECRET_KEY = "x"
+            SECRET_KEY = PRODUCTION_SECRET_KEY
             STORE_ANALYSIS_HISTORY = True
             HISTORY_BACKEND = "memory"
             DATABASE_URL = None
 
         class HistoryDisabled(ProductionConfig):
-            SECRET_KEY = "x"
+            SECRET_KEY = PRODUCTION_SECRET_KEY
             STORE_ANALYSIS_HISTORY = False
             ENABLE_HISTORY_ENDPOINTS = False
             HISTORY_BACKEND = None
@@ -124,6 +126,42 @@ class TestConfigValidation(unittest.TestCase):
         if "DB_SSLMODE" not in os.environ:
             self.assertEqual(ProductionConfig.DB_SSLMODE, "require")
 
+
+class TestProductionTransportAndKeys(unittest.TestCase):
+    """Key hygiene that production refuses to start without."""
+
+    def _production(self, **overrides):
+        attributes = {
+            "SECRET_KEY": PRODUCTION_SECRET_KEY,
+            "STORE_ANALYSIS_HISTORY": True,
+            "DATABASE_URL": "postgresql+psycopg://u:p@db.internal:5432/app",
+            "MIGRATION_DATABASE_URL": None,
+            "DB_SSLMODE": "require",
+            "DB_IDENTITY_KEY": secrets.token_urlsafe(32),
+        }
+        attributes.update(overrides)
+        return type("Production", (ProductionConfig,), attributes)
+
+    def test_secret_key_must_be_a_real_separate_key(self) -> None:
+        identity_key = secrets.token_urlsafe(32)
+        cases = {
+            "example placeholder": "replace-with-a-random-secret-in-production",
+            "placeholder, other case": "  ChangeMe  ",
+            "too short": secrets.token_urlsafe(16),
+            "long but not random": "x" * 64,
+            "same as the identity key": identity_key,
+        }
+        for name, key in cases.items():
+            with self.subTest(case=name), self.assertRaises(RuntimeError) as ctx:
+                self._production(SECRET_KEY=key, DB_IDENTITY_KEY=identity_key).validate()
+            self.assertIn("SECRET_KEY", str(ctx.exception))
+            self.assertNotIn(key.strip(), str(ctx.exception).replace("replace-with-a-random-secret-in-production", ""))
+        self._production(SECRET_KEY=secrets.token_hex(16)).validate()  # 32 hex characters is enough
+
+    def test_production_sends_hsts_by_default(self) -> None:
+        if "HSTS_ENABLED" not in os.environ:
+            self.assertTrue(ProductionConfig.HSTS_ENABLED)
+            self.assertFalse(BaseConfig.HSTS_ENABLED)
 
 class TestConnectionSettings(unittest.TestCase):
     def _database(self, url: str, **kwargs) -> Database:
