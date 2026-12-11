@@ -315,7 +315,9 @@ capability for other arguments, another function or another transaction;
 defence in depth with valid capabilities; Python/SQL parity; fail-closed
 behaviour without or with the wrong key; readiness states; key rotation and
 the CLI; migration data safety, existing sessions surviving the upgrade, the
-downgrade guards and `RESTRICT`.
+downgrade guards and `RESTRICT`; and, after a downgrade, that the restored
+0003 functions still refuse revoked, expired and suspended sessions (without
+that test, weakening the 0003 text went unnoticed, because 0004 replaces it).
 
 **Mutation checks.** Each protection was broken in turn, the identity-trust,
 row-level security, auth API and migration suites were run, and every file

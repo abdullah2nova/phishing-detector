@@ -453,7 +453,28 @@ python -m pytest tests/test_row_level_security.py tests/test_rls_migration.py -v
   | 6 | `DELETE` left with the runtime role | 7 |
   | 7 | The admin modes not checking the role | 5 |
 
-  Mutations 3 to 5 are each caught by only one or two tests. Keep those tests
+  **Re-run after migration 0004 (2026-12-11).** The same seven weakenings were
+  applied again, against the live code, with the row-level security,
+  migration, identity-trust and data-isolation suites plus
+  `test_identity_trust_migration.py` (99 tests, about 450 subtests, as the
+  runtime role). All were caught. Distinct failing tests:
+
+  | # | Distinct failing tests (failed tests + subtests) |
+  |---|---|
+  | 1 | 20 (43) |
+  | 2 | 54 (54) |
+  | 3, live 0004 definition | 3 (3) |
+  | 3, superseded 0003 text | 1 (1): `test_after_a_downgrade_0003_still_refuses_dead_sessions`, added because this weakening was missed before |
+  | 4 | 2 (6) |
+  | 5 | 1 (1) |
+  | 6 | 10 (17) |
+  | 7 | 5 (7) |
+
+  Migration 0004 replaces the 0003 session check, so a weakened 0003 text
+  only matters after a downgrade. Until that test existed, the weakening
+  survived every suite.
+
+  Mutations 3 to 5 are each caught by only one to three tests. Keep those tests
   (`…revoked_expired_and_suspended…`, `…revoked_session_loses_access_mid_request`,
   `…organization_wide_counts_need_an_analyst…`,
   `…context_ends_with_the_transaction`) when refactoring.

@@ -206,6 +206,41 @@ class TestIdentityTrustMigration(unittest.TestCase):
         self.assertIsNotNone(pg.scalar("SELECT to_regprocedure('phishguard_rls.assertion_valid()')"))
         self.assertEqual(pg.scalar(SNAPSHOT), self.before)
 
+    def test_after_a_downgrade_0003_still_refuses_dead_sessions(self) -> None:
+        # setUp walked back through 0004's downgrade, which reinstalls the 0003
+        # function text: the session checks in that text must still hold, or a
+        # rollback would quietly reopen revoked, expired or suspended identities.
+        self.assertEqual(_version(), BEFORE)
+        session_id = str(pg.scalar("SELECT id FROM user_sessions"))
+        user_id = str(pg.scalar("SELECT user_id FROM user_sessions"))
+
+        def verified(user: str = user_id) -> tuple:
+            with pg.engine().connect() as connection:  # one transaction: the context is local to it
+                connection.execute(text("SELECT set_config('phishguard.user_id', :u, true), "
+                                        "set_config('phishguard.session_id', :s, true)"), {"u": user, "s": session_id})
+                return tuple(connection.execute(text(
+                    "SELECT phishguard_rls.verified_user()::text, phishguard_rls.verified_role()")).one())
+
+        self.assertEqual(verified(), (user_id, "admin"))  # the live session is honoured
+        dead = (
+            ("revoked", "UPDATE user_sessions SET revoked_at = now(), revoked_reason = 'logout'",
+             "UPDATE user_sessions SET revoked_at = NULL, revoked_reason = NULL"),
+            ("expired", "UPDATE user_sessions SET created_at = now() - interval '2 hours', "
+                        "expires_at = now() - interval '1 minute'",
+             "UPDATE user_sessions SET expires_at = now() + interval '1 hour'"),
+            ("suspended", "UPDATE users SET status = 'suspended'", "UPDATE users SET status = 'active'"),
+        )
+        for name, kill, revive in dead:
+            with self.subTest(name):
+                pg.execute(kill)
+                try:
+                    self.assertEqual(verified(), (None, None))
+                finally:
+                    pg.execute(revive)
+        with self.subTest("another user's id with this session"):
+            self.assertEqual(verified(str(uuid.uuid4())), (None, None))
+        self.assertEqual(verified(), (user_id, "admin"))  # each revive really restored the session
+
     def test_offline_sql_can_be_reviewed_and_holds_no_key_material(self) -> None:
         import io
 
