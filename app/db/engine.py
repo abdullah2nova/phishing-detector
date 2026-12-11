@@ -117,6 +117,8 @@ _IDENTITY_PRIVILEGE_PROBE = text(
 )
 _SEES_KEYS = text("SELECT has_schema_privilege('phishguard_keys', 'USAGE')")
 _ASSERTION_STATE = text("SELECT phishguard_rls.assertion_state()")
+# Every role may read pg_stat_ssl for its own backend.
+_TRANSPORT_PROBE = text("SELECT ssl, version FROM pg_stat_ssl WHERE pid = pg_backend_pid()")
 
 
 def _anonymous() -> DatabaseIdentity:
@@ -201,6 +203,11 @@ class Database:
             slow_query_ms=config.get("DB_SLOW_QUERY_MS", 0),
             logger=logger,
         )
+
+    @property
+    def redacted_url(self) -> str:
+        """The URL with its password masked: enough to read the host and query (sslmode), never a secret."""
+        return self._url.render_as_string(hide_password=True)
 
     @property
     def safe_target(self) -> str:
@@ -301,6 +308,18 @@ class Database:
         if self._signer is None:
             raise IdentityKeyMissing("DB_IDENTITY_KEY is not configured.")
         return self._signer.capability(self._binding(session), purpose, args)
+
+    def transport_state(self) -> str:
+        """What one pooled connection actually negotiated: ``TLSv1.3`` (etc.) or ``plaintext``.
+
+        Configuration says what is *allowed*; this says what happened. Raises a
+        SQLAlchemy error when the database cannot be reached.
+        """
+        with self.engine.connect() as connection:
+            row = connection.execute(_TRANSPORT_PROBE).first()
+        if row is None or not row.ssl:
+            return "plaintext"
+        return str(row.version or "tls")
 
     def row_security_state(self) -> str:
         """Whether this connection's role is really held to the row-level security policies.

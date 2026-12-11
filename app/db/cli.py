@@ -45,6 +45,11 @@ def _migration_url() -> str:
     return url
 
 
+def _alembic():
+    """Alembic config for the owner URL, with the same DB_SSLMODE the application uses."""
+    return alembic_config(_migration_url(), sslmode=current_app.config.get("DB_SSLMODE"))
+
+
 def _database():
     database = current_app.extensions.get("database")
     if database is None:
@@ -62,7 +67,7 @@ def upgrade_command(revision: str, sql: bool) -> None:
     """Apply migrations up to REVISION (default: head). Safe to re-run."""
     from alembic import command
 
-    command.upgrade(alembic_config(_migration_url()), revision, sql=sql)
+    command.upgrade(_alembic(), revision, sql=sql)
     if not sql:
         click.echo(f"Database schema is at {revision}.")
 
@@ -77,7 +82,7 @@ def downgrade_command(revision: str) -> None:
     """
     from alembic import command
 
-    command.downgrade(alembic_config(_migration_url()), revision)
+    command.downgrade(_alembic(), revision)
     click.echo(f"Database schema downgraded to {revision}.")
 
 
@@ -88,7 +93,7 @@ def revision_command(message: str, autogenerate: bool) -> None:
     """Create a new migration file in migrations/versions (always review it by hand)."""
     from alembic import command
 
-    script = command.revision(alembic_config(_migration_url()), message=message, autogenerate=autogenerate)
+    script = command.revision(_alembic(), message=message, autogenerate=autogenerate)
     path = getattr(script, "path", None)
     click.echo(f"Created {path or 'migration'} -- review it before committing.")
 
@@ -109,7 +114,7 @@ def check_command() -> None:
     from alembic.util.exc import CommandError
 
     try:
-        command.check(alembic_config(_migration_url()))
+        command.check(_alembic())
     except CommandError as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo("No schema drift: models match the migrated database.")
@@ -127,6 +132,11 @@ def status_command() -> None:
         )).scalar()
     click.echo(f"database:  {database.safe_target} (PostgreSQL {version})")
     click.echo(f"schema:    {schema_state(applied)} (applied {applied or '-'}, expected {expected_head() or '-'})")
+    from config import database_transport
+
+    allowed = database_transport(database.redacted_url, current_app.config.get("DB_SSLMODE"),
+                                 terminated_locally=bool(current_app.config.get("DB_TLS_TERMINATED_LOCALLY")))
+    click.echo(f"transport: {allowed}, negotiated {database.transport_state()} (see docs/ENCRYPTION.md)")
     click.echo(f"row security: {database.row_security_state()} (see docs/ROW_LEVEL_SECURITY.md)")
     click.echo(f"identity trust: {database.identity_trust_state()} (see docs/IDENTITY_TRUST.md)")
     click.echo(f"analyses:  ~{max(int(estimate or 0), 0)} rows (planner estimate)")

@@ -8,6 +8,11 @@ Connection resolution order:
    existing environment variables are never overridden).
 
 The URL is never logged or written to alembic.ini.
+
+TLS: ``config.attributes["sslmode"]`` (DB_SSLMODE, passed by `flask db ...`),
+else the DB_SSLMODE environment variable, applies unless the URL names its own
+sslmode -- the same rule as the application's engine. Without either, libpq's
+default ("prefer") applies, which production configuration refuses.
 """
 
 from __future__ import annotations
@@ -51,6 +56,23 @@ def _database_url() -> str:
     raise RuntimeError("Set MIGRATION_DATABASE_URL or DATABASE_URL to a PostgreSQL URL before migrating.")
 
 
+def _connect_args(url: str) -> dict:
+    from config import SSL_MODES, _url_parameter
+
+    args = {
+        "connect_timeout": 10,
+        "application_name": "phishguard-migrations",
+        "options": f"-c lock_timeout={MIGRATION_LOCK_TIMEOUT_MS}",
+    }
+    sslmode = alembic_cfg.attributes.get("sslmode") or os.environ.get("DB_SSLMODE", "").strip().lower() or None
+    if sslmode is not None and sslmode not in SSL_MODES:
+        raise RuntimeError(f"DB_SSLMODE must be one of: {', '.join(SSL_MODES)}.")
+    # An explicit sslmode in the URL (e.g. verify-full) is never weakened.
+    if sslmode and _url_parameter(url, "sslmode") is None:
+        args["sslmode"] = sslmode
+    return args
+
+
 def _configure(**kwargs) -> None:
     context.configure(
         target_metadata=target_metadata,
@@ -82,15 +104,12 @@ def run_migrations_online() -> None:
             context.run_migrations()
         return
 
+    url = _database_url()
     engine = create_engine(
-        _database_url(),
+        url,
         poolclass=pool.NullPool,
         hide_parameters=True,
-        connect_args={
-            "connect_timeout": 10,
-            "application_name": "phishguard-migrations",
-            "options": f"-c lock_timeout={MIGRATION_LOCK_TIMEOUT_MS}",
-        },
+        connect_args=_connect_args(url),
     )
     try:
         with engine.connect() as connection:

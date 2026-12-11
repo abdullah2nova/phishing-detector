@@ -128,7 +128,7 @@ class TestConfigValidation(unittest.TestCase):
 
 
 class TestProductionTransportAndKeys(unittest.TestCase):
-    """Key hygiene that production refuses to start without."""
+    """Encryption in transit and key hygiene that production refuses to start without."""
 
     def _production(self, **overrides):
         attributes = {
@@ -137,10 +137,66 @@ class TestProductionTransportAndKeys(unittest.TestCase):
             "DATABASE_URL": "postgresql+psycopg://u:p@db.internal:5432/app",
             "MIGRATION_DATABASE_URL": None,
             "DB_SSLMODE": "require",
+            "DB_TLS_TERMINATED_LOCALLY": False,
             "DB_IDENTITY_KEY": secrets.token_urlsafe(32),
         }
         attributes.update(overrides)
         return type("Production", (ProductionConfig,), attributes)
+
+    def test_encrypted_modes_are_accepted(self) -> None:
+        for mode in ("require", "verify-ca", "verify-full"):
+            with self.subTest(mode=mode):
+                self._production(DB_SSLMODE=mode).validate()
+        self._production(DB_SSLMODE=None,
+                         DATABASE_URL="postgresql+psycopg://u:p@db.internal/app?sslmode=verify-full").validate()
+
+    def test_modes_that_allow_clear_text_are_refused(self) -> None:
+        remote = "postgresql+psycopg://u:p@db.internal:5432/app"
+        cases = {
+            "DB_SSLMODE=disable": {"DB_SSLMODE": "disable"},
+            "DB_SSLMODE=allow": {"DB_SSLMODE": "allow"},
+            "DB_SSLMODE=prefer": {"DB_SSLMODE": "prefer"},
+            "libpq default": {"DB_SSLMODE": None},
+            # The URL's own sslmode wins over DB_SSLMODE, in the engine and here alike.
+            "URL weakens DB_SSLMODE": {"DATABASE_URL": remote + "?sslmode=disable"},
+            "repeated parameter, last wins": {"DATABASE_URL": remote + "?sslmode=require&sslmode=prefer"},
+            # The owner URL (migrations, operator commands) carries the strongest credentials.
+            "owner URL": {"MIGRATION_DATABASE_URL": remote + "?sslmode=prefer"},
+        }
+        for name, overrides in cases.items():
+            with self.subTest(case=name), self.assertRaises(RuntimeError) as ctx:
+                self._production(**overrides).validate()
+            self.assertNotIn("u:p@", str(ctx.exception))  # never echo credentials
+
+    def test_a_local_tls_proxy_is_an_explicit_loopback_only_exception(self) -> None:
+        for url in ("postgresql+psycopg://u:p@127.0.0.1:5432/app?sslmode=disable",
+                    "postgresql+psycopg://u:p@localhost/app?sslmode=disable",
+                    "postgresql+psycopg://u:p@[::1]:6432/app?sslmode=disable",
+                    "postgresql+psycopg://u:p@/app?host=/var/run/postgresql&sslmode=disable"):
+            with self.subTest(url=url):
+                self._production(DATABASE_URL=url, DB_TLS_TERMINATED_LOCALLY=True).validate()
+                with self.assertRaises(RuntimeError):
+                    self._production(DATABASE_URL=url).validate()  # not without the declaration
+        with self.assertRaises(RuntimeError) as ctx:
+            self._production(DATABASE_URL="postgresql+psycopg://u:p@db.internal/app?sslmode=disable",
+                             DB_TLS_TERMINATED_LOCALLY=True).validate()
+        self.assertIn("loopback", str(ctx.exception))
+
+    def test_transport_classification(self) -> None:
+        from config import database_transport, effective_sslmode
+
+        url = "postgresql+psycopg://u:p@db.internal/app"
+        self.assertEqual(effective_sslmode(url, None), "prefer")
+        self.assertEqual(effective_sslmode(url + "?sslmode=verify-full", "disable"), "verify-full")
+        self.assertEqual(database_transport(url, "verify-full"), "verified")
+        self.assertEqual(database_transport(url, "require"), "encrypted_unverified")
+        self.assertEqual(database_transport(url, "verify-ca"), "encrypted_unverified")
+        self.assertEqual(database_transport(url, "prefer"), "plaintext_possible")
+        self.assertEqual(database_transport(url, "disable", terminated_locally=True), "plaintext_possible")
+        self.assertEqual(database_transport("postgresql+psycopg://u:p@127.0.0.1/app", "disable",
+                                            terminated_locally=True), "local_proxy")
+        with self.assertRaises(RuntimeError):
+            effective_sslmode(url + "?sslmode=bogus", None)
 
     def test_secret_key_must_be_a_real_separate_key(self) -> None:
         identity_key = secrets.token_urlsafe(32)
@@ -162,6 +218,22 @@ class TestProductionTransportAndKeys(unittest.TestCase):
         if "HSTS_ENABLED" not in os.environ:
             self.assertTrue(ProductionConfig.HSTS_ENABLED)
             self.assertFalse(BaseConfig.HSTS_ENABLED)
+
+    def test_migrations_receive_the_configured_sslmode(self) -> None:
+        from app.db.schema import alembic_config
+
+        config = alembic_config("postgresql+psycopg://u:p@db/app", sslmode="verify-full")
+        self.assertEqual(config.attributes["sslmode"], "verify-full")
+        self.assertNotIn("sslmode", alembic_config("postgresql+psycopg://u:p@db/app").attributes)
+
+        captured = {}
+        app = create_app(type("Cli", (TestingConfig,), {
+            "MIGRATION_DATABASE_URL": "postgresql+psycopg://u:p@db/app", "DB_SSLMODE": "verify-full"}))
+        with patch("alembic.command.upgrade", lambda config, revision, sql=False: captured.update(config.attributes)):
+            result = app.test_cli_runner().invoke(args=["db", "upgrade"])
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertEqual(captured.get("sslmode"), "verify-full")
+
 
 class TestConnectionSettings(unittest.TestCase):
     def _database(self, url: str, **kwargs) -> Database:

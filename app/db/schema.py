@@ -11,12 +11,13 @@ MIGRATIONS_DIR = PROJECT_ROOT / "migrations"
 ALEMBIC_INI = PROJECT_ROOT / "alembic.ini"
 
 
-def alembic_config(database_url: str | None = None, *, connection: Any = None):
+def alembic_config(database_url: str | None = None, *, connection: Any = None, sslmode: str | None = None):
     """Build an Alembic ``Config`` without writing credentials into it.
 
     The URL travels in ``config.attributes`` (read by migrations/env.py),
     never through ``set_main_option``, so it is not interpolated, persisted
-    or echoed by Alembic.
+    or echoed by Alembic. ``sslmode`` (DB_SSLMODE) is applied by env.py
+    unless the URL names its own, exactly like the application's engine.
     """
     from alembic.config import Config
 
@@ -26,6 +27,8 @@ def alembic_config(database_url: str | None = None, *, connection: Any = None):
         config.attributes["database_url"] = database_url
     if connection is not None:
         config.attributes["connection"] = connection
+    if sslmode is not None:
+        config.attributes["sslmode"] = sslmode
     # Keep the host application's logging configuration intact.
     config.attributes["configure_logger"] = False
     return config

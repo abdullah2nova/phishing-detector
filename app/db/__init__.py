@@ -52,9 +52,39 @@ def check_database(app: Flask, database: Database) -> str:
             "database": database.safe_target,
             "schema": state,
         })
+    _log_transport(app, database)
     _log_row_security(app, database)
     _log_identity_trust(app, database)
     return state
+
+
+def _log_transport(app: Flask, database: Database) -> None:
+    """Record how the runtime connection is protected: what is allowed and what was negotiated.
+
+    Production configuration already refuses settings that allow clear text;
+    this also catches a server that negotiated less than expected, and flags
+    encrypted connections whose server identity is not verified.
+    """
+    from config import database_transport
+
+    url = app.config.get("DATABASE_URL")
+    if not url:
+        return
+    allowed = database_transport(url, app.config.get("DB_SSLMODE"),
+                                 terminated_locally=bool(app.config.get("DB_TLS_TERMINATED_LOCALLY")))
+    try:
+        negotiated = database.transport_state()
+    except SQLAlchemyError as exc:
+        app.logger.warning("database_transport_unknown", extra={"error_type": type(exc).__name__})
+        return
+    reason = f"{allowed} negotiated={negotiated}"
+    production = app.config.get("ENVIRONMENT") == "production"
+    if allowed == "verified" or not production:
+        app.logger.info("database_transport", extra={"reason": reason})
+    elif negotiated == "plaintext" and allowed != "local_proxy":
+        app.logger.error("database_transport_not_encrypted", extra={"reason": reason})
+    else:
+        app.logger.warning("database_transport_server_not_verified", extra={"reason": reason})
 
 
 def _log_row_security(app: Flask, database: Database) -> None:

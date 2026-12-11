@@ -97,6 +97,15 @@ def _get_choice(name: str, choices: tuple[str, ...], default: str | None = None)
 
 HISTORY_BACKENDS = ("memory", "database")
 SSL_MODES = ("disable", "allow", "prefer", "require", "verify-ca", "verify-full")
+# libpq modes that may start or fall back to an unencrypted connection. "prefer"
+# (libpq's default) silently continues in clear text if TLS is unavailable, and an
+# active attacker on the network can make it unavailable.
+PLAINTEXT_CAPABLE_SSL_MODES = ("disable", "allow", "prefer")
+# Encrypted, but the server's identity is not (fully) checked: "require" accepts any
+# certificate, "verify-ca" does not check the host name. Only verify-full stops an
+# active man-in-the-middle.
+UNVERIFIED_SSL_MODES = ("require", "verify-ca")
+_LOCAL_DATABASE_HOSTS = ("localhost", "127.0.0.1", "::1")
 _POSTGRES_SCHEMES = ("postgresql", "postgres", "postgresql+psycopg")
 
 
@@ -122,6 +131,58 @@ def normalize_database_url(raw_url: str | None, *, setting: str = "DATABASE_URL"
 
 def _get_database_url(name: str) -> str | None:
     return normalize_database_url(os.environ.get(name), setting=name)
+
+
+def _url_parameter(database_url: str, name: str) -> str | None:
+    from sqlalchemy.engine import make_url
+
+    value = make_url(database_url).query.get(name)
+    if isinstance(value, tuple):  # repeated: libpq uses the last one
+        value = value[-1] if value else None
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def effective_sslmode(database_url: str, configured: str | None) -> str:
+    """The sslmode libpq will use: the URL's own, else DB_SSLMODE, else libpq's default ("prefer").
+
+    Mirrors app/db/engine.py and migrations/env.py, which never override an
+    sslmode written in the URL.
+    """
+    mode = (_url_parameter(database_url, "sslmode") or configured or "prefer").lower()
+    if mode not in SSL_MODES:
+        raise RuntimeError(f"Unknown sslmode in the database URL; use one of: {', '.join(SSL_MODES)}.")
+    return mode
+
+
+def database_host_is_local(database_url: str) -> bool:
+    """True when every host is loopback or a Unix-domain socket directory (no network hop)."""
+    from sqlalchemy.engine import make_url
+
+    url = make_url(database_url)
+    hosts = [part.strip() for part in (url.host or "").split(",") if part.strip()]
+    socket_hosts = _url_parameter(database_url, "host")
+    if socket_hosts:
+        hosts += [part.strip() for part in socket_hosts.split(",") if part.strip()]
+    if not hosts:
+        return True  # libpq's default: the local Unix-domain socket
+    return all(host.lower() in _LOCAL_DATABASE_HOSTS or host.startswith("/") for host in hosts)
+
+
+def database_transport(database_url: str, configured: str | None, *, terminated_locally: bool = False) -> str:
+    """Classify a database connection's transport protection for logs and `flask db status`.
+
+    ``verified`` (verify-full), ``encrypted_unverified`` (require / verify-ca),
+    ``local_proxy`` (plaintext to a loopback proxy that encrypts onward, by
+    declaration) or ``plaintext_possible``.
+    """
+    mode = effective_sslmode(database_url, configured)
+    if mode == "verify-full":
+        return "verified"
+    if mode in UNVERIFIED_SSL_MODES:
+        return "encrypted_unverified"
+    if terminated_locally and database_host_is_local(database_url):
+        return "local_proxy"
+    return "plaintext_possible"
 
 
 # Values copied from documentation must never become a production signing key.
@@ -163,6 +224,7 @@ ARGON2_MIN_PRODUCTION_TIME_COST = 2
 class BaseConfig:
     """Shared safe defaults. Environment-specific classes refine these values."""
 
+    ENVIRONMENT = "base"
     DEBUG = False
     TESTING = False
     JSON_SORT_KEYS = False
@@ -202,6 +264,10 @@ class BaseConfig:
     # libpq sslmode. Unset keeps the driver default ("prefer"); production
     # defaults to "require". An sslmode inside DATABASE_URL always wins.
     DB_SSLMODE = _get_choice("DB_SSLMODE", SSL_MODES)
+    # Declares that a local proxy (e.g. a cloud SQL auth proxy on 127.0.0.1)
+    # encrypts the connection onward, so the hop to it may be plaintext. Accepted
+    # only for loopback or Unix-socket hosts; see docs/ENCRYPTION.md.
+    DB_TLS_TERMINATED_LOCALLY = _get_flag("DB_TLS_TERMINATED_LOCALLY", False)
     # Log statements slower than this many milliseconds (0 disables). Only the
     # SQL text with placeholders is logged -- never bound parameters.
     DB_SLOW_QUERY_MS = _get_int("DB_SLOW_QUERY_MS", 0, minimum=0)
@@ -339,6 +405,7 @@ class BaseConfig:
 
 
 class DevelopmentConfig(BaseConfig):
+    ENVIRONMENT = "development"
     DEBUG = _get_bool("FLASK_DEBUG", False)
     RATE_LIMIT = _get_int("RATE_LIMIT", 0, minimum=0)
     STORE_ANALYSIS_HISTORY = _get_bool("STORE_ANALYSIS_HISTORY", True)
@@ -350,6 +417,7 @@ class TestingConfig(BaseConfig):
     tests cannot write to a developer or production database. PostgreSQL
     integration tests opt in explicitly through TEST_DATABASE_URL."""
 
+    ENVIRONMENT = "testing"
     TESTING = True
     RATE_LIMIT = 0
     STORE_ANALYSIS_HISTORY = True
@@ -392,6 +460,7 @@ class TestingConfig(BaseConfig):
 class ProductionConfig(BaseConfig):
     """Production profile: history remains private unless explicitly enabled."""
 
+    ENVIRONMENT = "production"
     DB_SSLMODE = _get_choice("DB_SSLMODE", SSL_MODES, default="require")
     DB_REQUIRE_ROW_SECURITY = _get_flag("DB_REQUIRE_ROW_SECURITY", True)
     AUTH_COOKIE_SECURE = _get_bool("AUTH_COOKIE_SECURE", True)
@@ -400,13 +469,13 @@ class ProductionConfig(BaseConfig):
     # of an HTTP-only deployment; HSTS_ENABLED=false still turns it off.
     HSTS_ENABLED = _get_flag("HSTS_ENABLED", True)
 
-
     @classmethod
     def validate(cls) -> None:
         if not cls.SECRET_KEY:
             raise RuntimeError("SECRET_KEY must be configured when APP_ENV=production.")
         cls._validate_secret_key()
         super().validate()
+        cls._validate_database_transport()
         history_enabled = cls.STORE_ANALYSIS_HISTORY or cls.ENABLE_HISTORY_ENDPOINTS
         if history_enabled and cls.HISTORY_BACKEND is None and not cls.DATABASE_URL:
             # Never silently keep production history in volatile memory.
@@ -433,6 +502,32 @@ class ProductionConfig(BaseConfig):
             )
         if cls.DB_IDENTITY_KEY and hmac.compare_digest(key.encode(), cls.DB_IDENTITY_KEY.strip().encode()):
             raise RuntimeError("SECRET_KEY and DB_IDENTITY_KEY must be different keys (docs/ENCRYPTION.md).")
+
+    @classmethod
+    def _validate_database_transport(cls) -> None:
+        """Production never lets a database connection fall back to clear text.
+
+        Applies to the runtime URL and to the owner URL used by migrations and
+        operator commands (the most privileged credentials of all).
+        """
+        for setting in ("DATABASE_URL", "MIGRATION_DATABASE_URL"):
+            url = getattr(cls, setting, None)
+            if not url:
+                continue
+            mode = effective_sslmode(url, cls.DB_SSLMODE)
+            if mode not in PLAINTEXT_CAPABLE_SSL_MODES:
+                continue
+            if cls.DB_TLS_TERMINATED_LOCALLY:
+                if database_host_is_local(url):
+                    continue
+                raise RuntimeError(
+                    f"DB_TLS_TERMINATED_LOCALLY applies only to a loopback or Unix-socket host, "
+                    f"but {setting} names a remote host (sslmode={mode})."
+                )
+            raise RuntimeError(
+                f"{setting} would allow an unencrypted database connection (sslmode={mode}). Production "
+                "requires sslmode=require or stricter; verify-full is recommended (docs/ENCRYPTION.md)."
+            )
 
     @classmethod
     def _validate_production_identity(cls) -> None:
