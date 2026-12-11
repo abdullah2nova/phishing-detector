@@ -151,7 +151,7 @@ Flask, so **configure headers there too** (see section 7).
 | R14 | **Concurrency is tested, not proven** | `test_concurrency.py` forces real overlap on the critical sections and checks invariants, but a passing run covers the interleavings it produced, not every possible one. Two same-user races are accepted: two simultaneous password changes from one account end with the later password, and two simultaneous "sign out other sessions" calls can sign each other out | Keep the row locks and atomic statements; extend the suite when a new sensitive operation is added |
 | R15 | **Resolved: history store default owner** | Previously the store's `owner` argument defaulted to `EVERYONE`, so a route that forgot it would have shown other users' data. Now there is no default on any read or write, malformed scopes are refused, and only the access layer can hand out wide scopes. Since migration 0003 the database enforces ownership as well (row-level security), so raw SQL mistakes in the application are caught too | `tests/test_ownership_contract.py`, `tests/test_row_level_security.py` |
 | R16 | **Resolved: operator purge** | `flask history purge` deletes by age across all owners, so it must stay an operator task | Since 0003 it runs as the schema owner only: the runtime role has no `DELETE` on history at all, the maintenance policies apply to the owner only, and every confirmed purge writes a `history.purged` audit event. Still CLI-only and dry-run by default |
-| R17 | **Development-only pytest advisory** | CVE-2025-71176 affects pytest's `/tmp/pytest-of-{user}` directories on UNIX. The fix is pytest 9, a major upgrade not yet validated with `pytest-cov 4.1.0` | Test tooling only, never deployed. Run tests on single-user machines or CI runners; upgrade pytest in a separate change |
+| R17 | **Resolved: development-only pytest advisory** | CVE-2025-71176 affected pytest's `/tmp/pytest-of-{user}` directories on UNIX (pytest through 9.0.2) | pytest upgraded to 9.0.3 (with Pygments 2.21.0, its new dependency). Before upgrading, the suite ran on 8.0.0 with pytest 9 deprecations as errors: no deprecated API was in use. `pytest-cov 4.1.0` still works. Section 8 |
 | R18 | **Narrowed: row-level security trusted SQL run as the runtime role** | Migration 0004 signs the context per transaction and moves every identity change behind capability-checked functions, so the runtime role's credentials alone no longer let anyone impersonate a user. What remains: the key holder is fully trusted (R20), injection inside a request keeps that request's identity, and identity metadata stays readable (R21) | [IDENTITY_TRUST.md](IDENTITY_TRUST.md); `tests/test_identity_trust.py` |
 | R19 | **Database-level gaps in RLS** | The idle timeout is checked by the application only; constraint errors can reveal that an ID exists (only through arbitrary SQL); the identity tables rely on privileges, not RLS. (Claiming the workspace mode now needs a signature, since 0004) | See [ROW_LEVEL_SECURITY.md § 14](ROW_LEVEL_SECURITY.md#14-known-limitations) |
 | R20 | **`DB_IDENTITY_KEY` is the trust anchor** | Whoever holds it can sign any identity and any account change; the owner role can read its HMAC pads | Keep it in a secret store, only in the web workers' environment; rotate on suspicion (`flask db identity-key install`/`retire`); restrict the owner role |
@@ -205,12 +205,15 @@ console.
 | Package | Advisory | Exposure here | Action |
 |---|---|---|---|
 | Flask 3.1.2 | CVE-2026-27205: missing `Vary: Cookie` when Flask's `session` is only tested for keys | None found: the app never uses Flask's `session` (sessions are its own server-side cookie) and every `/api/` response is `no-store` | Upgraded to the 3.1.3 patch release anyway; full test suites pass |
-| pytest 8.0.0 | CVE-2025-71176 (also PYSEC-2026-1845, GHSA-6w46-j5rx-g56g): predictable `/tmp` directory on UNIX, fixed in 9.0.3 | Development and CI only | Not upgraded (major version); tracked as R17 |
+| pytest 8.0.0 | CVE-2025-71176 (also PYSEC-2026-1845, GHSA-6w46-j5rx-g56g): predictable `/tmp` directory on UNIX, fixed in 9.0.3 | Development and CI only | **Upgraded to 9.0.3** (R17). No other package changed except Pygments 2.21.0, pulled in by pytest 9 |
 | npm packages | — | `npm audit`: 0 vulnerabilities | — |
 
 Re-run after the row-level security work (migration `0003`), which added no
 dependency: `pip-audit` over all 40 installed packages found only the pytest
 advisory above, and `npm audit` (all packages, and production only) found 0
 vulnerabilities.
+
+Re-run after the pytest upgrade: `pip-audit 2.10.1` over all 41 installed
+packages found **no known vulnerabilities**, and `npm audit` found 0.
 
 An audit is a snapshot: re-run it before each release.

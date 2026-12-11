@@ -669,7 +669,7 @@ Recommendations:
 - **Anthropic Claude API** – Optional AI analysis (Haiku 4.5)
 - **PostgreSQL + SQLAlchemy 2 + Alembic + psycopg 3** – Persistent history, accounts and migrations (optional in development)
 - **argon2-cffi** – Argon2id password hashing
-- **pytest** – Testing framework
+- **pytest 9** – Testing framework
 - **stdlib only** – Core analysis (no external dependencies for URL/keyword analysis)
 - **React 19 + TypeScript + Vite** – Web console (React Router for navigation; charts are hand-built SVG)
 - **Vitest + Testing Library** – Frontend tests
