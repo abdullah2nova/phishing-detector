@@ -15,29 +15,48 @@ REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 
 
 class InMemoryRateLimiter:
-    """A bounded, thread-safe fixed-window limiter for a single process.
+    """A bounded, thread-safe sliding-window limiter for a single process.
 
     This is intentionally a baseline safeguard. Multi-instance deployments
     should replace it with a shared store-backed limiter at the edge/proxy.
     """
 
+    # Above this many tracked keys, idle ones are dropped so that a flood of
+    # distinct clients (or email addresses) cannot grow memory without bound.
+    MAX_TRACKED_KEYS = 10_000
+
     def __init__(self) -> None:
         self._requests: dict[str, deque[float]] = defaultdict(deque)
         self._lock = threading.Lock()
+        self._longest_window = 60.0
 
-    def check(self, key: str, limit: int, now: float | None = None) -> None:
-        """Raise 429 when ``key`` has reached its one-minute allowance."""
+    def check(self, key: str, limit: int, now: float | None = None, *, window_seconds: float = 60.0) -> None:
+        """Raise 429 when ``key`` has used up its allowance for the window."""
+        if not self.allow(key, limit, now, window_seconds=window_seconds):
+            raise TooManyRequests(description="Rate limit exceeded. Please try again later.")
+
+    def allow(self, key: str, limit: int, now: float | None = None, *, window_seconds: float = 60.0) -> bool:
+        """Record one attempt for ``key`` and say whether it was within the limit."""
         if limit <= 0:
-            return
+            return True
         current_time = time.monotonic() if now is None else now
-        cutoff = current_time - 60.0
+        cutoff = current_time - window_seconds
         with self._lock:
+            self._longest_window = max(self._longest_window, window_seconds)
+            if len(self._requests) > self.MAX_TRACKED_KEYS:
+                self._prune(current_time)
             timestamps = self._requests[key]
             while timestamps and timestamps[0] <= cutoff:
                 timestamps.popleft()
             if len(timestamps) >= limit:
-                raise TooManyRequests(description="Rate limit exceeded. Please try again later.")
+                return False
             timestamps.append(current_time)
+            return True
+
+    def _prune(self, current_time: float) -> None:
+        stale_before = current_time - self._longest_window
+        for key in [key for key, stamps in self._requests.items() if not stamps or stamps[-1] <= stale_before]:
+            del self._requests[key]
 
 
 def init_request_security(app: Flask) -> None:
@@ -79,7 +98,14 @@ def init_request_security(app: Flask) -> None:
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = "camera=(), geolocation=(), microphone=()"
-        response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self'; base-uri 'self'; frame-ancestors 'none'"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; style-src 'self'; base-uri 'self'; frame-ancestors 'none'; "
+            "object-src 'none'; form-action 'self'"
+        )
+        if request.path.startswith("/api/") and "Cache-Control" not in response.headers:
+            # Account data, CSRF tokens and analyzed messages: never cache them
+            # in the browser or any shared proxy.
+            response.headers["Cache-Control"] = "no-store"
 
         if current_app.config["HSTS_ENABLED"]:
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"

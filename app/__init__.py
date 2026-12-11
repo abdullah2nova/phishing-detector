@@ -10,6 +10,7 @@ from flask import Flask, g, jsonify
 from werkzeug.exceptions import HTTPException
 from werkzeug.utils import import_string
 
+from app.auth import init_auth
 from app.security import init_request_security
 from app.services.history_service import create_history_store
 from app.utils.errors import AppError
@@ -33,6 +34,10 @@ LOG_FIELDS = (
     "cutoff",
     "retention_days",
     "history_backend",
+    "user_id",
+    "reason",
+    "permission",
+    "email_provider",
 )
 
 
@@ -72,6 +77,8 @@ def create_app(config_object: str | object | None = None) -> Flask:
         "history_backend": app.extensions["history_store"].backend_name,
     })
     init_request_security(app)
+    init_auth(app)
+    _trust_proxy_headers(app)
     _register_blueprints(app)
     _register_error_handlers(app)
     _register_cli(app)
@@ -88,8 +95,24 @@ def _configure_logging(app: Flask) -> None:
     app.logger.propagate = False
 
 
+def _trust_proxy_headers(app: Flask) -> None:
+    """Honour X-Forwarded-* from exactly TRUSTED_PROXY_COUNT proxies.
+
+    Rate limits, session records and the audit trail key on the client IP;
+    behind a proxy the socket address would be the proxy's for everyone.
+    Trusting more hops than really exist would let clients spoof their IP,
+    so this stays off unless configured.
+    """
+    hops = app.config.get("TRUSTED_PROXY_COUNT", 0)
+    if hops:
+        from werkzeug.middleware.proxy_fix import ProxyFix
+
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=hops, x_proto=hops, x_host=hops)  # type: ignore[method-assign]
+
+
 def _register_blueprints(app: Flask) -> None:
     from app.routes.analyze_routes import analyze_bp
+    from app.routes.auth_routes import auth_bp
     from app.routes.health_routes import health_bp
     from app.routes.history_routes import history_bp
     from app.routes.index_routes import index_bp
@@ -102,13 +125,24 @@ def _register_blueprints(app: Flask) -> None:
     app.register_blueprint(url_bp)
     app.register_blueprint(history_bp)
     app.register_blueprint(stats_bp)
+    # /api/auth/session always answers, so the console can tell which mode it is in.
+    app.register_blueprint(auth_bp)
+    if app.config["AUTH_ENABLED"]:
+        from app.routes.account_routes import account_bp
+        from app.routes.admin_routes import admin_bp
+
+        app.register_blueprint(account_bp)
+        app.register_blueprint(admin_bp)
 
 
 def _register_cli(app: Flask) -> None:
+    from app.auth.cli import auth_cli, users_cli
     from app.db.cli import db_cli, history_cli
 
     app.cli.add_command(db_cli)
     app.cli.add_command(history_cli)
+    app.cli.add_command(users_cli)
+    app.cli.add_command(auth_cli)
 
 
 def _error_response(status_code: int, code: str, message: str, error_type: str) -> tuple:

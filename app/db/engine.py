@@ -2,6 +2,16 @@
 
 Security notes
 --------------
+* Row-level security: every transaction opened through ``session()`` first
+  binds the caller's identity as transaction-local settings (see
+  ``app/db/context.py``). It happens in one ``after_begin`` hook, so no
+  repository method can forget it, and the settings end with the
+  transaction, so a pooled connection never keeps them.
+* Identity trust (migration 0004): the context is signed for this one
+  transaction with ``DB_IDENTITY_KEY`` (``app/db/assertions.py``), and every
+  change to accounts, sessions or one-time tokens goes through a database
+  function that demands a signed capability (``capability()``). The runtime
+  role cannot produce either without the key.
 * ``hide_parameters=True`` keeps bound values (message text, URLs) out of
   SQLAlchemy exception messages and therefore out of logs.
 * The database URL is never logged. ``safe_target`` exposes only
@@ -15,14 +25,102 @@ import logging
 import re
 import time
 from contextlib import contextmanager
-from typing import Any, Iterator, Mapping
+from typing import Any, Callable, Iterator, Mapping
 
 from sqlalchemy import create_engine, event, text
-from sqlalchemy.engine import Engine, make_url
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.engine import Connection, Engine, make_url
+from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
+
+from app.db.assertions import (
+    TRANSACTION_BINDING,
+    IdentitySigner,
+    TransactionBinding,
+    check_key_id,
+    parse_key,
+)
+from app.db.context import (
+    ACCESS_MAINTENANCE,
+    ACCESS_STANDARD,
+    ANONYMOUS,
+    BIND_CONTEXT,
+    ELEVATIONS,
+    DatabaseIdentity,
+    access_mode,
+    context_parameters,
+    needs_assertion,
+)
 
 _WHITESPACE = re.compile(r"\s+")
 MAX_LOGGED_STATEMENT_LENGTH = 500
+
+IdentityProvider = Callable[[], DatabaseIdentity]
+
+# Tables whose rows the database itself restricts (migration 0003).
+PROTECTED_TABLES = ("analyses", "url_findings", "detection_indicators")
+
+# Session.info keys: what a transaction asked for, and the mode it was bound to.
+_ELEVATION = "phishguard_elevation"
+_MAINTENANCE = "phishguard_maintenance"
+_BINDING = "phishguard_binding"
+ACCESS_INFO_KEY = "phishguard_access"
+
+
+class IdentityKeyMissing(RuntimeError):
+    """No DB_IDENTITY_KEY is configured, so nothing can be signed (fails closed)."""
+
+
+DEFAULT_KEY_ID = "k1"
+
+
+def signer_from_config(config: Mapping[str, Any]) -> IdentitySigner | None:
+    """The signer for ``DB_IDENTITY_KEY`` / ``DB_IDENTITY_KEY_ID``, or None when no key is set.
+
+    A key that is set but malformed stops startup (IdentityKeyError): a typo
+    must never silently fall back to "no key".
+    """
+    raw = config.get("DB_IDENTITY_KEY")
+    if raw is None or not str(raw).strip():
+        return None
+    key_id = check_key_id(str(config.get("DB_IDENTITY_KEY_ID") or DEFAULT_KEY_ID).strip())
+    return IdentitySigner(key_id, parse_key(str(raw)))
+
+
+# Whether the connected role is actually held to the policies. Catalog only.
+_ROW_SECURITY_PROBE = text(
+    "SELECT r.rolsuper OR r.rolbypassrls AS bypasses, "
+    "count(c.oid) AS tables, "
+    "coalesce(bool_and(c.relrowsecurity AND c.relforcerowsecurity), false) AS forced, "
+    "coalesce(bool_or(pg_has_role(current_user, c.relowner, 'MEMBER')), false) AS owns, "
+    "coalesce(bool_or(has_table_privilege(c.oid, 'UPDATE') OR has_table_privilege(c.oid, 'DELETE') "
+    "OR has_table_privilege(c.oid, 'TRUNCATE')), false) AS can_rewrite "
+    "FROM pg_roles r LEFT JOIN pg_class c ON c.oid IN ("
+    "to_regclass('public.analyses'), to_regclass('public.url_findings'), "
+    "to_regclass('public.detection_indicators')) "
+    "WHERE r.rolname = current_user GROUP BY r.rolsuper, r.rolbypassrls"
+)
+
+
+# Whether the connected role can change identities directly or read secrets
+# (migration 0004 removes all of these from the runtime role). Catalog only.
+_IDENTITY_PRIVILEGE_PROBE = text(
+    "SELECT to_regnamespace('phishguard_keys') IS NOT NULL AND to_regprocedure("
+    "'phishguard_rls.assertion_state()') IS NOT NULL AS migrated, "
+    "r.rolsuper AS superuser, "
+    "coalesce(bool_or(has_table_privilege(c.oid, 'INSERT') OR has_table_privilege(c.oid, 'UPDATE') "
+    "OR has_table_privilege(c.oid, 'DELETE') OR has_table_privilege(c.oid, 'TRUNCATE')), false) AS can_write, "
+    "coalesce(bool_or(c.relname = 'users' AND has_column_privilege(c.oid, 'password_hash', 'SELECT')), false) "
+    "AS reads_hashes "
+    "FROM pg_roles r LEFT JOIN pg_class c ON c.oid IN ("
+    "to_regclass('public.users'), to_regclass('public.user_sessions'), "
+    "to_regclass('public.account_tokens'), to_regclass('public.system_settings')) "
+    "WHERE r.rolname = current_user GROUP BY r.rolsuper"
+)
+_SEES_KEYS = text("SELECT has_schema_privilege('phishguard_keys', 'USAGE')")
+_ASSERTION_STATE = text("SELECT phishguard_rls.assertion_state()")
+
+
+def _anonymous() -> DatabaseIdentity:
+    return ANONYMOUS
 
 
 class Database:
@@ -42,9 +140,17 @@ class Database:
         slow_query_ms: int = 0,
         logger: logging.Logger | None = None,
         application_name: str = "phishguard",
+        identity_provider: IdentityProvider | None = None,
+        identity_signer: IdentitySigner | None = None,
     ) -> None:
         self._url = make_url(url)
+        # Without a signer every signed context is bound unsigned, and the
+        # database refuses it: no rows, no account changes (fail closed).
+        self._signer = identity_signer
         self._logger = logger or logging.getLogger(__name__)
+        # Until the application installs one, every transaction is anonymous
+        # and protected rows stay invisible (fail closed).
+        self._identity_provider: IdentityProvider = identity_provider or _anonymous
 
         connect_args: dict[str, Any] = {
             "connect_timeout": connect_timeout,
@@ -69,13 +175,22 @@ class Database:
             connect_args=connect_args,
         )
         self._sessions = sessionmaker(self.engine, expire_on_commit=False)
+        event.listen(self._sessions, "after_begin", self._bind_identity)
         if slow_query_ms > 0:
             _install_slow_query_logging(self.engine, slow_query_ms, self._logger)
 
     @classmethod
-    def from_config(cls, config: Mapping[str, Any], *, logger: logging.Logger | None = None) -> "Database":
+    def from_config(
+        cls,
+        config: Mapping[str, Any],
+        *,
+        logger: logging.Logger | None = None,
+        url: str | None = None,
+    ) -> "Database":
+        """Build from Flask config; ``url`` overrides DATABASE_URL (the purge uses the owner's URL)."""
         return cls(
-            config["DATABASE_URL"],
+            url or config["DATABASE_URL"],
+            identity_signer=signer_from_config(config),
             pool_size=config.get("DB_POOL_SIZE", 5),
             max_overflow=config.get("DB_MAX_OVERFLOW", 5),
             pool_timeout=config.get("DB_POOL_TIMEOUT", 10.0),
@@ -92,20 +207,151 @@ class Database:
         """``host:port/database`` for logs -- never the user name or password."""
         return f"{self._url.host or 'localhost'}:{self._url.port or 5432}/{self._url.database or ''}"
 
+    def use_identity_provider(self, provider: IdentityProvider) -> None:
+        """Install the callable that says who the current caller is (app/auth/runtime.py)."""
+        if not callable(provider):
+            raise TypeError("The identity provider must be callable.")
+        self._identity_provider = provider
+
+    @property
+    def signer(self) -> IdentitySigner | None:
+        return self._signer
+
+    def identity(self) -> DatabaseIdentity:
+        identity = self._identity_provider()
+        if not isinstance(identity, DatabaseIdentity):
+            raise TypeError(f"The identity provider returned {type(identity).__name__}, not a DatabaseIdentity.")
+        return identity
+
     @contextmanager
-    def session(self, *, read_only: bool = False) -> Iterator[Session]:
+    def session(self, *, read_only: bool = False, elevation: str | None = None) -> Iterator[Session]:
         """One unit of work: commits on success, rolls back on any error.
 
         ``read_only`` runs a REPEATABLE READ, READ ONLY transaction so that
         several aggregate queries observe one consistent snapshot.
+
+        ``elevation`` ("all" or "unowned") asks for a wider history read. It
+        only names the request; the database grants it solely to a verified,
+        active administrator, and the caller is responsible for the audit.
         """
-        with self._sessions.begin() as session:
+        if elevation not in ELEVATIONS:
+            raise ValueError(f"Unknown elevation: {elevation!r}.")
+        with self._transaction({_ELEVATION: elevation}, read_only=read_only) as session:
+            yield session
+
+    @contextmanager
+    def maintenance_session(self) -> Iterator[Session]:
+        """Operator maintenance (the retention purge) across every owner.
+
+        The maintenance policies apply to the schema owner role only: opened
+        on the runtime role's connection, this sees no protected rows at all.
+        """
+        with self._transaction({_MAINTENANCE: True}, read_only=False) as session:
+            yield session
+
+    @contextmanager
+    def _transaction(self, info: dict[str, Any], *, read_only: bool) -> Iterator[Session]:
+        with self._sessions(info=dict(info)) as session, session.begin():
             if read_only:
                 session.connection(execution_options={
                     "isolation_level": "REPEATABLE READ",
                     "postgresql_readonly": True,
                 })
             yield session
+
+    def _bind_identity(self, session: Session, transaction: SessionTransaction, connection: Connection) -> None:
+        """First statements of every transaction: bind identity and access mode, transaction-locally.
+
+        A context the database only honours when signed costs one extra round
+        trip: the server's backend PID and transaction start time, which the
+        signature is bound to.
+        """
+        session.info[_BINDING] = None
+        if session.info.get(_MAINTENANCE):
+            identity, access = ANONYMOUS, ACCESS_MAINTENANCE
+        else:
+            identity = self.identity()
+            access = access_mode(identity, session.info.get(_ELEVATION))
+        assertion = ""
+        if needs_assertion(identity, access) and self._signer is not None:
+            binding = self._binding(session, connection)
+            assertion = self._signer.assertion(
+                binding,
+                str(identity.user_id) if identity.user_id else "",
+                str(identity.session_id) if identity.session_id else "",
+                access,
+            )
+        connection.execute(BIND_CONTEXT, context_parameters(identity, access, assertion))
+        session.info[ACCESS_INFO_KEY] = access
+
+    def _binding(self, session: Session, connection: Connection | None = None) -> TransactionBinding:
+        binding = session.info.get(_BINDING)
+        if binding is None:
+            row = (connection or session.connection()).execute(TRANSACTION_BINDING).one()
+            binding = TransactionBinding(int(row[0]), int(row[1]))
+            session.info[_BINDING] = binding
+        return binding
+
+    def capability(self, session: Session, purpose: str, *args: object) -> str:
+        """Authorize one call of ``phishguard_auth.<purpose>(*args, capability)`` in this transaction.
+
+        The signature covers the purpose, every argument and this transaction,
+        so it cannot be reused for other arguments or replayed later.
+        """
+        if self._signer is None:
+            raise IdentityKeyMissing("DB_IDENTITY_KEY is not configured.")
+        return self._signer.capability(self._binding(session), purpose, args)
+
+    def row_security_state(self) -> str:
+        """Whether this connection's role is really held to the row-level security policies.
+
+        ``enforced``  RLS is on and forced, and the role cannot switch it off or bypass it
+        ``weak``      the role owns the tables, or may UPDATE/DELETE/TRUNCATE them
+        ``bypassed``  superuser/BYPASSRLS role, or RLS is off on a protected table
+        ``missing``   the protected tables do not exist (schema not migrated)
+
+        Raises a SQLAlchemy error when the database cannot be reached.
+        """
+        with self.engine.connect() as connection:
+            row = connection.execute(_ROW_SECURITY_PROBE).one()
+        if row.tables < len(PROTECTED_TABLES):
+            return "missing"
+        if row.bypasses or not row.forced:
+            return "bypassed"
+        if row.owns or row.can_rewrite:
+            return "weak"
+        return "enforced"
+
+    def identity_trust_state(self) -> str:
+        """Whether identities on this connection can be trusted (migration 0004).
+
+        ``enforced``          the role cannot write identity tables, read password
+                              hashes or see the key store, and a context signed
+                              with the configured key verifies in the database
+        ``weak``              the role can do one of those things (owner, superuser,
+                              or grants added by hand)
+        ``no_key``            DB_IDENTITY_KEY is not configured
+        ``key_not_installed`` the configured key ID is unknown or retired in the database
+        ``key_mismatch``      the key ID is installed with different key material
+        ``missing``           migration 0004 is not applied
+
+        Raises a SQLAlchemy error when the database cannot be reached.
+        """
+        with self.engine.connect() as connection:
+            row = connection.execute(_IDENTITY_PRIVILEGE_PROBE).one()
+            if not row.migrated:
+                return "missing"
+            if row.superuser or row.can_write or row.reads_hashes or connection.execute(_SEES_KEYS).scalar():
+                return "weak"
+            if self._signer is None:
+                return "no_key"
+            connection.rollback()  # end the probe's implicit transaction; sign a fresh one
+            with connection.begin():
+                pid, started = connection.execute(TRANSACTION_BINDING).one()
+                assertion = self._signer.assertion(TransactionBinding(int(pid), int(started)), "", "", ACCESS_STANDARD)
+                connection.execute(BIND_CONTEXT, context_parameters(ANONYMOUS, ACCESS_STANDARD, assertion))
+                state = connection.execute(_ASSERTION_STATE).scalar()
+        return {"valid": "enforced", "unknown_key": "key_not_installed"}.get(state, "key_mismatch")
 
     def ping(self) -> None:
         """Round-trip ``SELECT 1``; raises a SQLAlchemy error when unreachable."""

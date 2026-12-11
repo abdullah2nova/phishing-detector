@@ -35,6 +35,20 @@ class AnalysisError(AppError):
     error_code = "EXTERNAL_SERVICE_ERROR"
 
 
+class DatabaseAccessDenied(AppError):
+    """The database's own access rules refused the operation. Maps to HTTP 403.
+
+    Raised when row-level security disagrees with the application -- for
+    example a role demoted between the permission check and the query.
+    """
+
+    status_code = 403
+    error_code = "FORBIDDEN"
+
+    def __init__(self, message: str = "You do not have permission to perform this action.") -> None:
+        super().__init__(message)
+
+
 class StorageUnavailableError(AppError):
     """Raised when the history database cannot complete an operation. Maps to HTTP 503.
 

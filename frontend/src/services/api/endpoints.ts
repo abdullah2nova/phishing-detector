@@ -6,6 +6,7 @@ import type {
   StatsResponse,
   UrlScan,
 } from '../../types/api'
+import type { StatsScope } from '../../types/auth'
 import { apiRequest } from './client'
 
 /**
@@ -36,12 +37,14 @@ export function getHistory(query: HistoryQuery = {}, signal?: AbortSignal): Prom
       type: query.type,
       level: query.levels && query.levels.length > 0 ? query.levels.join(',') : undefined,
       q: query.q?.trim() || undefined,
+      // "mine" is the server default; only wider views are spelled out.
+      scope: query.scope && query.scope !== 'mine' ? query.scope : undefined,
     },
   })
 }
 
-export function getStats(days?: number, signal?: AbortSignal): Promise<StatsResponse> {
-  return apiRequest<StatsResponse>('/api/stats', { signal, query: { days } })
+export function getStats(days?: number, signal?: AbortSignal, scope: StatsScope = 'mine'): Promise<StatsResponse> {
+  return apiRequest<StatsResponse>('/api/stats', { signal, query: { days, scope: scope === 'mine' ? undefined : scope } })
 }
 
 export function getHealth(signal?: AbortSignal): Promise<HealthResponse> {

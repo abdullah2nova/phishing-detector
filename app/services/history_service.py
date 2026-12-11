@@ -20,13 +20,27 @@ A PostgreSQL implementation with the same interface lives in
 ``create_history_store`` selects the backend from configuration:
 ``HISTORY_BACKEND`` when set, otherwise PostgreSQL whenever ``DATABASE_URL``
 is configured and memory when it is not.
+
+Ownership contract (both implementations):
+
+* Every write states its owner: ``add(..., owner_id=...)`` takes a user's
+  UUID, or ``None`` for the local workspace. There is no default.
+* Every read states its scope: ``owner=`` is a required ``OwnerScope``.
+  There is no default, and ``None``, empty strings or bare IDs are refused,
+  so a forgotten argument fails loudly instead of returning everyone's data.
+* Deciding *which* scope a caller is entitled to is the access layer's job
+  (``app/auth/access.py``). Only that module hands out the wide scopes
+  (``EVERYONE``, ``UNOWNED``), each after a permission check; a test keeps
+  every other application module from importing them.
 """
 
 from __future__ import annotations
 
 import threading
 import time
+import uuid
 from collections import Counter
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Iterable, Union
 
@@ -44,11 +58,80 @@ DEFAULT_TIMELINE_DAYS = 14
 MAX_TIMELINE_DAYS = 90
 
 
+OWNER_SCOPE_KINDS = ("user", "unowned", "all")
+NIL_UUID = uuid.UUID(int=0)
+
+
+@dataclass(frozen=True)
+class OwnerScope:
+    """Which records a read may see: one user's, unowned ones, or everything.
+
+    Validated on construction, so a scope that cannot mean anything (a user
+    scope without a real user, an unknown kind) never reaches a query.
+    """
+
+    kind: str  # "user" | "unowned" | "all"
+    user_id: uuid.UUID | None = None
+
+    def __post_init__(self) -> None:
+        if self.kind not in OWNER_SCOPE_KINDS:
+            raise ValueError(f"Unknown owner scope kind: {self.kind!r}.")
+        if self.kind == "user":
+            if not isinstance(self.user_id, uuid.UUID) or self.user_id == NIL_UUID:
+                raise ValueError("A user scope needs the owner's UUID.")
+        elif self.user_id is not None:
+            raise ValueError(f"The {self.kind!r} scope does not take a user.")
+
+    @classmethod
+    def owned_by(cls, user_id: uuid.UUID) -> "OwnerScope":
+        return cls("user", user_id)
+
+    def admits(self, owner_id: uuid.UUID | None) -> bool:
+        if self.kind == "all":
+            return True
+        if self.kind == "unowned":
+            return owner_id is None
+        return owner_id is not None and owner_id == self.user_id
+
+
+# Wide scopes. Application code obtains them only through app/auth/access.py.
+EVERYONE = OwnerScope("all")
+UNOWNED = OwnerScope("unowned")
+
+
+def require_owner_scope(owner: object) -> OwnerScope:
+    """Refuse anything but an explicit ``OwnerScope`` (``None``, ``""``, a bare ID...)."""
+    if not isinstance(owner, OwnerScope):
+        raise TypeError(
+            "History reads need an explicit OwnerScope from app/auth/access.py, "
+            f"not {type(owner).__name__}."
+        )
+    return owner
+
+
+def require_owner_id(owner_id: object) -> uuid.UUID | None:
+    """A new record's owner: a user's UUID, or ``None`` for the local workspace. Nothing else."""
+    if owner_id is None:
+        return None
+    if not isinstance(owner_id, uuid.UUID) or owner_id == NIL_UUID:
+        raise TypeError(f"owner_id must be a user's UUID or None, not {type(owner_id).__name__}.")
+    return owner_id
+
+
+def parse_record_id(value: str) -> uuid.UUID | None:
+    """Accept the 32-hex IDs the API returns (and dashed UUIDs); anything else is no match."""
+    try:
+        return uuid.UUID(value)
+    except (TypeError, ValueError):
+        return None
+
+
 class InMemoryHistoryStore:
     backend_name = "memory"
 
     def __init__(self, max_items: int = 1000) -> None:
         self._items: list[HistoryRecord] = []
+        self._owners: dict[str, uuid.UUID | None] = {}
         self._max_items = max_items
         self._lock = threading.Lock()
 
@@ -56,16 +139,35 @@ class InMemoryHistoryStore:
     def max_items(self) -> int:
         return self._max_items
 
-    def add(self, result: HistoryRecord, *, processing_time_ms: int | None = None) -> None:
+    def add(
+        self,
+        result: HistoryRecord,
+        *,
+        owner_id: uuid.UUID | None,
+        processing_time_ms: int | None = None,
+    ) -> None:
         # processing_time_ms is accepted for interface parity; memory keeps no metadata.
+        owner_id = require_owner_id(owner_id)
         with self._lock:
             self._items.append(result)
+            self._owners[result.id] = owner_id
             if len(self._items) > self._max_items:
-                self._items.pop(0)
+                evicted = self._items.pop(0)
+                self._owners.pop(evicted.id, None)
 
-    def recent(self, limit: int = 50) -> list[HistoryRecord]:
+    def _visible(self, owner: OwnerScope) -> list[HistoryRecord]:
+        owner = require_owner_scope(owner)
         with self._lock:
-            return list(reversed(self._items[-limit:]))
+            return [item for item in self._items if owner.admits(self._owners.get(item.id))]
+
+    def recent(self, limit: int = 50, *, owner: OwnerScope) -> list[HistoryRecord]:
+        return list(reversed(self._visible(owner)[-limit:]))
+
+    def get(self, record_id: uuid.UUID, *, owner: OwnerScope) -> HistoryRecord | None:
+        for item in self._visible(owner):
+            if parse_record_id(item.id) == record_id:
+                return item
+        return None
 
     def query(
         self,
@@ -75,6 +177,7 @@ class InMemoryHistoryStore:
         search: str | None = None,
         limit: int = 50,
         offset: int = 0,
+        owner: OwnerScope,
     ) -> tuple[list[HistoryRecord], int]:
         """Return newest-first records matching every supplied filter.
 
@@ -84,8 +187,7 @@ class InMemoryHistoryStore:
         """
         level_set = set(levels) if levels else None
         needle = search.casefold() if search else None
-        with self._lock:
-            snapshot = list(reversed(self._items))
+        snapshot = list(reversed(self._visible(owner)))
 
         matches = [
             item for item in snapshot
@@ -95,9 +197,14 @@ class InMemoryHistoryStore:
         ]
         return matches[offset:offset + limit], len(matches)
 
-    def stats(self, *, days: int = DEFAULT_TIMELINE_DAYS, today: date | None = None) -> dict[str, object]:
-        with self._lock:
-            snapshot = list(self._items)
+    def stats(
+        self,
+        *,
+        days: int = DEFAULT_TIMELINE_DAYS,
+        today: date | None = None,
+        owner: OwnerScope,
+    ) -> dict[str, object]:
+        snapshot = self._visible(owner)
 
         total = len(snapshot)
         level_counts = Counter(item.overall_level for item in snapshot)
@@ -238,9 +345,11 @@ def get_history_store():
     return current_app.extensions["history_store"]
 
 
-def save_to_history(result: HistoryRecord) -> None:
+def save_to_history(result: HistoryRecord, *, owner_id: uuid.UUID | None) -> None:
     """Record a completed analysis when history storage is enabled.
 
+    ``owner_id`` is required: the signed-in user, or ``None`` in the local
+    workspace (``app.auth.access.analysis_owner_id`` decides which).
     A storage outage never fails the analysis itself: the client still gets
     its result (HTTP 200) and the failure is logged without request content,
     SQL or connection details.
@@ -250,7 +359,7 @@ def save_to_history(result: HistoryRecord) -> None:
     started_at = getattr(g, "request_started_at", None)
     processing_time_ms = round((time.perf_counter() - started_at) * 1000) if started_at is not None else None
     try:
-        get_history_store().add(result, processing_time_ms=processing_time_ms)
+        get_history_store().add(result, processing_time_ms=processing_time_ms, owner_id=owner_id)
     except StorageUnavailableError as exc:
         cause = exc.__cause__
         current_app.logger.warning("history_store_failed", extra={

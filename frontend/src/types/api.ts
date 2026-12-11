@@ -7,6 +7,8 @@
  * Keep these in sync with those files; they are the single source of truth.
  */
 
+import type { HistoryScope } from './auth'
+
 export type RiskLevel = 'LOW' | 'MEDIUM' | 'HIGH'
 export const RISK_LEVELS: readonly RiskLevel[] = ['LOW', 'MEDIUM', 'HIGH']
 
@@ -129,6 +131,8 @@ export interface HistoryQuery {
   type?: RecordType
   levels?: RiskLevel[]
   q?: string
+  /** With sign-in enabled: whose records (wider scopes need history:read_all). */
+  scope?: HistoryScope
 }
 
 export interface TypeBreakdown {

@@ -15,6 +15,15 @@ Design notes
   user input are escaped, so ``%``, ``_`` and ``\\`` match themselves.
 * Driver errors are wrapped in ``StorageUnavailableError`` (HTTP 503) with
   a generic message; the cause is logged by type only.
+
+Row-level security (migration 0003) is a second, independent check on every
+query here. The ``owner`` scope still filters in SQL, and the database also
+limits rows to what the transaction's identity may see (``app/db/context.py``):
+a verified user's own records, the workspace's unowned records, or -- for a
+verified administrator who asked explicitly -- everything or the legacy
+records. Organization-wide statistics come from
+``phishguard_rls.global_statistics()``, which returns counts only, so
+analysts never get row access to other users' analyses.
 """
 
 from __future__ import annotations
@@ -23,10 +32,12 @@ import uuid
 from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
-from typing import Any, Iterable, Union
+from typing import Any, Iterable, NamedTuple, Union
 
-from sqlalchemy import Date, cast, delete, func, or_, select
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy import Date, cast, delete, func, or_, select, text
+from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
 from app.db.engine import Database
 from app.db.models import (
@@ -36,7 +47,8 @@ from app.db.models import (
     UrlFindingRecord,
 )
 from app.models.analysis_result import AnalysisResult, UrlFinding, UrlScanResult
-from app.utils.errors import StorageUnavailableError
+from app.services.history_service import OwnerScope, require_owner_id, require_owner_scope
+from app.utils.errors import DatabaseAccessDenied, StorageUnavailableError
 
 HistoryRecord = Union[AnalysisResult, UrlScanResult]
 
@@ -50,6 +62,12 @@ MAX_EVIDENCE_LENGTH = 2_000
 # Keys held in dedicated columns rather than duplicated inside ``result``.
 _COLUMN_KEYS = ("type", "id", "created_at")
 _NUL = "\x00"
+INSUFFICIENT_PRIVILEGE = "42501"
+
+# Counts across every owner, computed inside the database (migration 0003).
+# The function checks the caller's verified role itself and returns
+# aggregates only -- never a row, a message or a URL.
+GLOBAL_STATISTICS = text("SELECT phishguard_rls.global_statistics(:window_start, :window_end)")
 _REPLACEMENT = "�"
 
 
@@ -91,8 +109,14 @@ class PostgresHistoryStore:
 
     # -- writes -----------------------------------------------------------------
 
-    def add(self, result: HistoryRecord, *, processing_time_ms: int | None = None) -> None:
-        row = build_analysis_row(result, processing_time_ms=processing_time_ms)
+    def add(
+        self,
+        result: HistoryRecord,
+        *,
+        owner_id: uuid.UUID | None,
+        processing_time_ms: int | None = None,
+    ) -> None:
+        row = build_analysis_row(result, processing_time_ms=processing_time_ms, owner_id=require_owner_id(owner_id))
         try:
             with self._db.session() as session:
                 session.add(row)
@@ -101,9 +125,25 @@ class PostgresHistoryStore:
 
     # -- reads ------------------------------------------------------------------
 
-    def recent(self, limit: int = 50) -> list[StoredAnalysis]:
-        items, _ = self.query(limit=limit)
+    def recent(self, limit: int = 50, *, owner: OwnerScope) -> list[StoredAnalysis]:
+        items, _ = self.query(limit=limit, owner=owner)
         return items
+
+    def get(self, record_id: uuid.UUID, *, owner: OwnerScope) -> StoredAnalysis | None:
+        """One record, or ``None`` if it does not exist *or* is outside ``owner``.
+
+        The two cases are indistinguishable on purpose: guessing another
+        user's record ID must look exactly like guessing a random one.
+        """
+        conditions = _owner_conditions(owner)
+        try:
+            with self._db.session(read_only=True, elevation=_elevation(owner)) as session:
+                row = session.execute(
+                    select(*_STORED_COLUMNS).where(Analysis.id == record_id, *conditions)
+                ).first()
+        except SQLAlchemyError as exc:
+            raise StorageUnavailableError() from exc
+        return _to_stored(row) if row is not None else None
 
     def query(
         self,
@@ -113,9 +153,10 @@ class PostgresHistoryStore:
         search: str | None = None,
         limit: int = 50,
         offset: int = 0,
+        owner: OwnerScope,
     ) -> tuple[list[StoredAnalysis], int]:
         """Newest-first page of matching records plus the total match count."""
-        conditions = []
+        conditions = _owner_conditions(owner)
         if record_type is not None:
             conditions.append(Analysis.analysis_type == record_type)
         if levels:
@@ -128,20 +169,12 @@ class PostgresHistoryStore:
             ))
 
         try:
-            with self._db.session(read_only=True) as session:
+            with self._db.session(read_only=True, elevation=_elevation(owner)) as session:
                 total = session.scalar(select(func.count()).select_from(Analysis).where(*conditions)) or 0
                 if total == 0 or offset >= total:
                     return [], total
                 rows = session.execute(
-                    select(
-                        Analysis.id,
-                        Analysis.analysis_type,
-                        Analysis.created_at,
-                        Analysis.input_text,
-                        Analysis.score,
-                        Analysis.risk_level,
-                        Analysis.result,
-                    )
+                    select(*_STORED_COLUMNS)
                     .where(*conditions)
                     .order_by(Analysis.created_at.desc(), Analysis.id.desc())
                     .limit(limit)
@@ -152,48 +185,45 @@ class PostgresHistoryStore:
 
         return [_to_stored(row) for row in rows], total
 
-    def stats(self, *, days: int = DEFAULT_TIMELINE_DAYS, today: date | None = None) -> dict[str, object]:
-        """Aggregate statistics computed in five grouped queries on one snapshot."""
+    def stats(
+        self,
+        *,
+        days: int = DEFAULT_TIMELINE_DAYS,
+        today: date | None = None,
+        owner: OwnerScope,
+    ) -> dict[str, object]:
+        """Aggregate statistics on one snapshot.
+
+        Own or workspace scopes run five grouped queries here; a restricted
+        ``owner`` scope joins the evidence tables back to ``analyses`` so one
+        user's statistics never count another's records. The organization-wide
+        scope of a signed-in caller runs inside the database instead
+        (``phishguard_rls.global_statistics``), which verifies the caller's
+        role itself and returns counts only.
+        """
+        scoped = _owner_conditions(owner)
         end = today or datetime.now(timezone.utc).date()
         start = end - timedelta(days=days - 1)
         window_start = datetime.combine(start, time.min, tzinfo=timezone.utc)
         window_end = datetime.combine(end + timedelta(days=1), time.min, tzinfo=timezone.utc)
-        utc_day = cast(func.timezone("UTC", Analysis.created_at), Date)
+        organization_wide = owner.kind == "all" and self._db.identity().is_signed_in
 
         try:
-            with self._db.session(read_only=True) as session:
-                level_rows = session.execute(
-                    select(
-                        Analysis.analysis_type,
-                        Analysis.risk_level,
-                        func.count(),
-                        func.coalesce(func.sum(Analysis.score), 0),
-                    ).group_by(Analysis.analysis_type, Analysis.risk_level)
-                ).all()
-                timeline_rows = session.execute(
-                    select(utc_day, Analysis.analysis_type, Analysis.risk_level, func.count())
-                    .where(Analysis.created_at >= window_start, Analysis.created_at < window_end)
-                    .group_by(utc_day, Analysis.analysis_type, Analysis.risk_level)
-                ).all()
-                pattern_rows = session.execute(
-                    select(DetectionIndicator.code, func.count().label("hits"))
-                    .where(DetectionIndicator.category == "social_engineering")
-                    .group_by(DetectionIndicator.code)
-                    .order_by(func.count().desc(), DetectionIndicator.code)
-                ).all()
-                signal_rows = session.execute(
-                    select(DetectionIndicator.code, func.max(DetectionIndicator.title), func.count())
-                    .where(DetectionIndicator.category == "url_signal", DetectionIndicator.weight > 0)
-                    .group_by(DetectionIndicator.code)
-                    .order_by(func.count().desc(), DetectionIndicator.code)
-                ).all()
-                classification_rows = session.execute(
-                    select(UrlFindingRecord.classification, func.count())
-                    .group_by(UrlFindingRecord.classification)
-                ).all()
+            with self._db.session(
+                read_only=True, elevation=None if organization_wide else _elevation(owner)
+            ) as session:
+                if organization_wide:
+                    rows = _global_statistics(session, window_start, window_end)
+                else:
+                    rows = _scoped_statistics(session, scoped, window_start, window_end)
+        except DBAPIError as exc:
+            if getattr(exc.orig, "sqlstate", None) == INSUFFICIENT_PRIVILEGE:
+                raise DatabaseAccessDenied() from exc
+            raise StorageUnavailableError() from exc
         except SQLAlchemyError as exc:
             raise StorageUnavailableError() from exc
 
+        level_rows, timeline_rows, pattern_rows, signal_rows, classification_rows = rows
         totals: Counter = Counter()
         score_sums: Counter = Counter()
         for record_type, level, count, score_sum in level_rows:
@@ -242,11 +272,33 @@ class PostgresHistoryStore:
             },
         }
 
-    # -- retention -------------------------------------------------------------------
+
+class HistoryRetention:
+    """The operator's age-based retention purge, across every owner.
+
+    Deliberately not part of ``PostgresHistoryStore``: the runtime role has
+    no DELETE on history (migration 0003), and the maintenance policies that
+    let this see every row apply to the schema owner role only. Build it on
+    a ``Database`` connected with MIGRATION_DATABASE_URL (`flask history purge`).
+    """
+
+    def __init__(self, database: Database) -> None:
+        self._db = database
+
+    def can_maintain(self) -> bool:
+        """Whether this connection's role owns the history tables (or is a superuser)."""
+        try:
+            with self._db.engine.connect() as connection:
+                return bool(connection.execute(text(
+                    "SELECT pg_has_role(current_user, relowner, 'MEMBER') FROM pg_class "
+                    "WHERE oid = to_regclass('public.analyses')"
+                )).scalar())
+        except SQLAlchemyError as exc:
+            raise StorageUnavailableError() from exc
 
     def count_older_than(self, cutoff: datetime) -> int:
         try:
-            with self._db.session(read_only=True) as session:
+            with self._db.maintenance_session() as session:
                 return session.scalar(
                     select(func.count()).select_from(Analysis).where(Analysis.created_at < cutoff)
                 ) or 0
@@ -263,7 +315,7 @@ class PostgresHistoryStore:
         deleted = 0
         try:
             while True:
-                with self._db.session() as session:
+                with self._db.maintenance_session() as session:
                     oldest = (
                         select(Analysis.id)
                         .where(Analysis.created_at < cutoff)
@@ -282,6 +334,117 @@ class PostgresHistoryStore:
             raise StorageUnavailableError() from exc
 
 
+# -- statistics --------------------------------------------------------------------
+
+
+class _StatisticsRows(NamedTuple):
+    levels: list[Any]           # (analysis_type, risk_level, count, score_sum)
+    timeline: list[Any]         # (utc_day, analysis_type, risk_level, count)
+    patterns: list[Any]         # (code, count), most frequent first
+    signals: list[Any]          # (code, title, count), most frequent first
+    classifications: list[Any]  # (classification, count)
+
+
+def _scoped_statistics(
+    session: Session,
+    scoped: list[ColumnElement[bool]],
+    window_start: datetime,
+    window_end: datetime,
+) -> _StatisticsRows:
+    utc_day = cast(func.timezone("UTC", Analysis.created_at), Date)
+    return _StatisticsRows(
+        levels=session.execute(
+            select(
+                Analysis.analysis_type,
+                Analysis.risk_level,
+                func.count(),
+                func.coalesce(func.sum(Analysis.score), 0),
+            ).where(*scoped).group_by(Analysis.analysis_type, Analysis.risk_level)
+        ).all(),
+        timeline=session.execute(
+            select(utc_day, Analysis.analysis_type, Analysis.risk_level, func.count())
+            .where(Analysis.created_at >= window_start, Analysis.created_at < window_end, *scoped)
+            .group_by(utc_day, Analysis.analysis_type, Analysis.risk_level)
+        ).all(),
+        patterns=session.execute(
+            _scoped(
+                select(DetectionIndicator.code, func.count().label("hits")),
+                DetectionIndicator.analysis_id, scoped,
+            )
+            .where(DetectionIndicator.category == "social_engineering")
+            .group_by(DetectionIndicator.code)
+            .order_by(func.count().desc(), DetectionIndicator.code)
+        ).all(),
+        signals=session.execute(
+            _scoped(
+                select(DetectionIndicator.code, func.max(DetectionIndicator.title), func.count()),
+                DetectionIndicator.analysis_id, scoped,
+            )
+            .where(DetectionIndicator.category == "url_signal", DetectionIndicator.weight > 0)
+            .group_by(DetectionIndicator.code)
+            .order_by(func.count().desc(), DetectionIndicator.code)
+        ).all(),
+        classifications=session.execute(
+            _scoped(
+                select(UrlFindingRecord.classification, func.count()),
+                UrlFindingRecord.analysis_id, scoped,
+            )
+            .group_by(UrlFindingRecord.classification)
+        ).all(),
+    )
+
+
+def _global_statistics(session: Session, window_start: datetime, window_end: datetime) -> _StatisticsRows:
+    """The same five aggregates, computed by the database across every owner."""
+    data = session.execute(
+        GLOBAL_STATISTICS, {"window_start": window_start, "window_end": window_end}
+    ).scalar_one()
+    return _StatisticsRows(
+        levels=[tuple(row) for row in data["levels"]],
+        timeline=[(date.fromisoformat(day), *rest) for day, *rest in data["timeline"]],
+        patterns=[tuple(row) for row in data["patterns"]],
+        signals=[tuple(row) for row in data["signals"]],
+        classifications=[tuple(row) for row in data["classifications"]],
+    )
+
+
+# -- ownership -------------------------------------------------------------------
+
+_STORED_COLUMNS = (
+    Analysis.id,
+    Analysis.analysis_type,
+    Analysis.created_at,
+    Analysis.input_text,
+    Analysis.score,
+    Analysis.risk_level,
+    Analysis.result,
+)
+
+
+def _owner_conditions(owner: OwnerScope) -> list[ColumnElement[bool]]:
+    """SQL for a validated scope. The only path from an ``OwnerScope`` to a WHERE clause."""
+    owner = require_owner_scope(owner)
+    if owner.kind == "all":
+        return []
+    if owner.kind == "unowned":
+        return [Analysis.user_id.is_(None)]
+    if owner.kind == "user" and owner.user_id is not None:
+        return [Analysis.user_id == owner.user_id]
+    raise ValueError(f"Unsupported owner scope: {owner!r}")
+
+
+def _elevation(owner: OwnerScope) -> str | None:
+    """The wider read a scope asks the database for; the database decides whether it is granted."""
+    return None if owner.kind == "user" else owner.kind
+
+
+def _scoped(statement, analysis_id_column, conditions: list[ColumnElement[bool]]):
+    """Restrict an evidence-table query to analyses inside the owner scope."""
+    if not conditions:
+        return statement  # everything: keep the original join-free query
+    return statement.join(Analysis, Analysis.id == analysis_id_column).where(*conditions)
+
+
 # -- mapping ---------------------------------------------------------------------
 
 
@@ -290,7 +453,12 @@ def escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-def build_analysis_row(record: HistoryRecord, *, processing_time_ms: int | None = None) -> Analysis:
+def build_analysis_row(
+    record: HistoryRecord,
+    *,
+    processing_time_ms: int | None = None,
+    owner_id: uuid.UUID | None = None,
+) -> Analysis:
     """Map a domain record onto ORM rows (analysis + findings + indicators)."""
     payload = record.to_dict()
     for key in _COLUMN_KEYS:
@@ -300,6 +468,7 @@ def build_analysis_row(record: HistoryRecord, *, processing_time_ms: int | None 
         "id": uuid.UUID(record.id),
         "created_at": _parse_timestamp(record.created_at),
         "processing_time_ms": processing_time_ms,
+        "user_id": owner_id,
     }
 
     if isinstance(record, UrlScanResult):

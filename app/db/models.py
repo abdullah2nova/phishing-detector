@@ -20,6 +20,12 @@ Schema overview (see docs/DATABASE.md for the ER diagram and rationale):
 
 Rows are written once and never updated. Deleting an analysis cascades to
 its findings and indicators (ON DELETE CASCADE).
+
+``analyses.user_id`` records who ran the analysis. NULL marks a legacy or
+local-workspace record: those were created before accounts existed and
+belong to nobody, so only administrators with ``history:read_all`` see them
+once sign-in is enabled. Identity tables live in ``account_models.py`` and
+share this metadata.
 """
 
 from __future__ import annotations
@@ -81,6 +87,11 @@ class Analysis(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     analysis_type: Mapped[str] = mapped_column(String(16))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # RESTRICT, not CASCADE: removing an account must never quietly take its
+    # analysis history with it. Accounts are suspended, not deleted.
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT")
+    )
     # The analyzed input: full message text, or the URL exactly as submitted.
     # Personal data -- stored only when STORE_ANALYSIS_HISTORY is enabled and
     # removable with `flask history purge`.
@@ -209,6 +220,13 @@ class DetectionIndicator(Base):
 # Indexes -----------------------------------------------------------------
 # Newest-first history pages and the stats timeline range scan.
 Index("ix_analyses_created_at_id", Analysis.created_at.desc(), Analysis.id.desc())
+# Per-owner history pages ("mine"), and the legacy view (user_id IS NULL).
+Index(
+    "ix_analyses_user_id_created_at_id",
+    Analysis.user_id,
+    Analysis.created_at.desc(),
+    Analysis.id.desc(),
+)
 # Type / level filters combined with newest-first ordering.
 Index("ix_analyses_analysis_type_created_at", Analysis.analysis_type, Analysis.created_at.desc())
 Index("ix_analyses_risk_level_created_at", Analysis.risk_level, Analysis.created_at.desc())
@@ -245,3 +263,8 @@ Index(
     unique=True,
     postgresql_where=text("url_finding_id IS NOT NULL"),
 )
+
+# Identity tables share Base.metadata. Importing them here keeps Alembic,
+# the drift checks and every `Base.metadata` consumer complete (analyses has
+# a foreign key to users, so the metadata is unusable without them).
+from app.db import account_models as _account_models  # noqa: E402,F401

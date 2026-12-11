@@ -37,13 +37,50 @@ def _get_float(name: str, default: float, *, minimum: float = 0.0) -> float:
     return value
 
 
-def _get_origins() -> tuple[str, ...]:
-    """Parse a comma-separated CORS allow-list without enabling wildcards."""
-    raw_origins = os.environ.get("CORS_ORIGINS", "")
-    origins = tuple(origin.strip() for origin in raw_origins.split(",") if origin.strip())
+def _get_optional_bool(name: str) -> bool | None:
+    """Read a tri-state flag: unset means "let the profile decide"."""
+    raw_value = os.environ.get(name, "").strip().lower()
+    if not raw_value:
+        return None
+    if raw_value in {"true", "1", "yes", "on"}:
+        return True
+    if raw_value in {"false", "0", "no", "off"}:
+        return False
+    raise RuntimeError(f"{name} must be true or false.")
+
+
+def _get_flag(name: str, default: bool) -> bool:
+    """A security flag: empty keeps the profile default, an unrecognised value stops startup.
+
+    Unlike ``_get_bool``, a blank line copied from .env.example or a typo can
+    never switch a protection off silently.
+    """
+    value = _get_optional_bool(name)
+    return default if value is None else value
+
+
+def _get_origins(name: str = "CORS_ORIGINS") -> tuple[str, ...]:
+    """Parse a comma-separated origin allow-list without enabling wildcards."""
+    raw_origins = os.environ.get(name, "")
+    origins = tuple(origin.strip().rstrip("/") for origin in raw_origins.split(",") if origin.strip())
     if "*" in origins:
-        raise RuntimeError("CORS_ORIGINS must list explicit origins; '*' is not supported.")
+        raise RuntimeError(f"{name} must list explicit origins; '*' is not supported.")
     return origins
+
+
+def normalize_public_base_url(raw_url: str | None) -> str | None:
+    """Validate the browser-facing URL used to build links in emails.
+
+    Only absolute http(s) URLs are accepted, so a typo cannot turn a password
+    reset link into something like ``javascript:``.
+    """
+    if raw_url is None or not raw_url.strip():
+        return None
+    url = raw_url.strip().rstrip("/")
+    scheme, separator, remainder = url.partition("://")
+    if not separator or scheme.lower() not in ("http", "https") or not remainder or "@" in remainder:
+        raise RuntimeError("PUBLIC_BASE_URL must be an absolute http(s) URL such as https://phishguard.example.com.")
+    return url
 
 
 def _get_choice(name: str, choices: tuple[str, ...], default: str | None = None) -> str | None:
@@ -94,6 +131,27 @@ def resolve_history_backend(configured: str | None, database_url: str | None) ->
     return "database" if database_url else "memory"
 
 
+def resolve_auth_enabled(configured: bool | None, history_backend: str) -> bool:
+    """Accounts live in PostgreSQL, so sign-in follows the database by default.
+
+    An explicit AUTH_ENABLED always wins (validation rejects impossible
+    combinations such as accounts without a database).
+    """
+    if configured is not None:
+        return configured
+    return history_backend == "database"
+
+
+# --- Identity & access ---------------------------------------------------
+
+EMAIL_PROVIDERS = ("none", "file", "smtp")
+SMTP_SECURITY_MODES = ("starttls", "ssl", "none")
+COOKIE_SAMESITE_MODES = ("lax", "strict")
+# OWASP's floor for Argon2id (m=19 MiB, t=2, p=1). Production refuses weaker settings.
+ARGON2_MIN_PRODUCTION_MEMORY_KIB = 19_456
+ARGON2_MIN_PRODUCTION_TIME_COST = 2
+
+
 class BaseConfig:
     """Shared safe defaults. Environment-specific classes refine these values."""
 
@@ -142,11 +200,83 @@ class BaseConfig:
     # Probe the database once at startup and log the outcome. The app still
     # starts when the database is down; /health/ready reports it.
     DB_STARTUP_CHECK = _get_bool("DB_STARTUP_CHECK", True)
+    # Readiness fails unless the runtime role is really held to row-level
+    # security (RLS forced, not a superuser/BYPASSRLS role, not the table
+    # owner, no UPDATE/DELETE/TRUNCATE on history). On by default in production.
+    DB_REQUIRE_ROW_SECURITY = _get_flag("DB_REQUIRE_ROW_SECURITY", False)
+    # Identity trust (migration 0004, docs/IDENTITY_TRUST.md): the HMAC key
+    # that signs every database identity and every account change. URL-safe
+    # base64 of 32-64 random bytes, installed with `flask db identity-key
+    # install`. Unset: nothing is signed and the database refuses signed-in
+    # and workspace requests (fails closed); production refuses to start.
+    # A malformed value always stops startup. Never commit a real key.
+    DB_IDENTITY_KEY = os.environ.get("DB_IDENTITY_KEY", "").strip() or None
+    DB_IDENTITY_KEY_ID = os.environ.get("DB_IDENTITY_KEY_ID", "").strip() or "k1"
 
     # Retention: days of history to keep when an operator runs
     # `flask history purge`. 0 keeps everything. Nothing is ever deleted
     # automatically.
     HISTORY_RETENTION_DAYS = _get_int("HISTORY_RETENTION_DAYS", 0, minimum=0)
+
+    # --- Identity & access (see docs/AUTHENTICATION.md) -------------------
+    # Unset: sign-in is on whenever history lives in PostgreSQL. Without
+    # accounts the console runs as a single local workspace.
+    AUTH_ENABLED = _get_optional_bool("AUTH_ENABLED")
+
+    # Server-side sessions: an absolute lifetime plus an idle timeout.
+    AUTH_SESSION_LIFETIME_HOURS = _get_int("AUTH_SESSION_LIFETIME_HOURS", 12, minimum=1)
+    AUTH_SESSION_IDLE_MINUTES = _get_int("AUTH_SESSION_IDLE_MINUTES", 30, minimum=1)
+    # Secure cookies get the __Host- prefix (HTTPS only, no Domain, Path=/).
+    AUTH_COOKIE_SECURE = _get_bool("AUTH_COOKIE_SECURE", False)
+    AUTH_COOKIE_SAMESITE = _get_choice("AUTH_COOKIE_SAMESITE", COOKIE_SAMESITE_MODES, default="lax")
+    # Extra origins allowed to send state-changing requests (the API's own
+    # host is always allowed). Needed only when a proxy rewrites Host.
+    CSRF_TRUSTED_ORIGINS = _get_origins("CSRF_TRUSTED_ORIGINS")
+
+    # Per-client-IP limits, requests per minute (0 disables a limit).
+    AUTH_LOGIN_RATE_LIMIT = _get_int("AUTH_LOGIN_RATE_LIMIT", 10, minimum=0)
+    AUTH_REGISTER_RATE_LIMIT = _get_int("AUTH_REGISTER_RATE_LIMIT", 5, minimum=0)
+    AUTH_RECOVERY_RATE_LIMIT = _get_int("AUTH_RECOVERY_RATE_LIMIT", 5, minimum=0)
+    # Per-account lockout after consecutive failed sign-ins.
+    AUTH_LOCKOUT_THRESHOLD = _get_int("AUTH_LOCKOUT_THRESHOLD", 10, minimum=1)
+    AUTH_LOCKOUT_MINUTES = _get_int("AUTH_LOCKOUT_MINUTES", 15, minimum=1)
+
+    AUTH_RESET_TOKEN_MINUTES = _get_int("AUTH_RESET_TOKEN_MINUTES", 30, minimum=5)
+    AUTH_VERIFY_TOKEN_HOURS = _get_int("AUTH_VERIFY_TOKEN_HOURS", 48, minimum=1)
+    REQUIRE_EMAIL_VERIFICATION = _get_bool("REQUIRE_EMAIL_VERIFICATION", False)
+    # Initial value only: administrators can open or close registration at runtime.
+    REGISTRATION_OPEN = _get_bool("REGISTRATION_OPEN", True)
+
+    PASSWORD_MIN_LENGTH = _get_int("PASSWORD_MIN_LENGTH", 12, minimum=8)
+    # argon2-cffi defaults (RFC 9106 "low memory" profile): 64 MiB, t=3, p=4.
+    ARGON2_TIME_COST = _get_int("ARGON2_TIME_COST", 3, minimum=1)
+    ARGON2_MEMORY_COST_KIB = _get_int("ARGON2_MEMORY_COST_KIB", 65_536, minimum=8)
+    ARGON2_PARALLELISM = _get_int("ARGON2_PARALLELISM", 4, minimum=1)
+
+    # Number of reverse proxies in front of the app whose X-Forwarded-*
+    # headers are trusted. 0 = use the socket address (no proxy).
+    TRUSTED_PROXY_COUNT = _get_int("TRUSTED_PROXY_COUNT", 0, minimum=0)
+
+    # Outbound email (verification and password reset links).
+    EMAIL_PROVIDER = _get_choice("EMAIL_PROVIDER", EMAIL_PROVIDERS, default="none")
+    EMAIL_FROM = os.environ.get("EMAIL_FROM", "").strip() or None
+    EMAIL_FILE_DIR = os.environ.get("EMAIL_FILE_DIR", "var/mail").strip() or "var/mail"
+    SMTP_HOST = os.environ.get("SMTP_HOST", "").strip() or None
+    SMTP_PORT = _get_int("SMTP_PORT", 587, minimum=1)
+    SMTP_USERNAME = os.environ.get("SMTP_USERNAME", "").strip() or None
+    SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD") or None
+    SMTP_SECURITY = _get_choice("SMTP_SECURITY", SMTP_SECURITY_MODES, default="starttls")
+    SMTP_TIMEOUT = _get_float("SMTP_TIMEOUT", 10.0, minimum=1.0)
+    # Browser-facing origin of the console, used to build links in emails.
+    PUBLIC_BASE_URL = normalize_public_base_url(os.environ.get("PUBLIC_BASE_URL"))
+
+    @classmethod
+    def history_backend(cls) -> str:
+        return resolve_history_backend(cls.HISTORY_BACKEND, cls.DATABASE_URL)
+
+    @classmethod
+    def auth_enabled(cls) -> bool:
+        return resolve_auth_enabled(cls.AUTH_ENABLED, cls.history_backend())
 
     @classmethod
     def validate(cls) -> None:
@@ -156,6 +286,48 @@ class BaseConfig:
             raise RuntimeError("HISTORY_BACKEND=database requires DATABASE_URL to be set.")
         if cls.DB_SSLMODE is not None and cls.DB_SSLMODE not in SSL_MODES:
             raise RuntimeError(f"DB_SSLMODE must be one of: {', '.join(SSL_MODES)}.")
+        cls._validate_identity_key()
+        cls._validate_identity(backend)
+
+    @classmethod
+    def _validate_identity_key(cls) -> None:
+        """A key that is set must be usable: a typo never degrades to "no key"."""
+        if not cls.DB_IDENTITY_KEY:
+            return
+        from app.db.assertions import IdentityKeyError, check_key_id, parse_key
+
+        try:
+            parse_key(cls.DB_IDENTITY_KEY)
+            check_key_id(cls.DB_IDENTITY_KEY_ID)
+        except IdentityKeyError as exc:
+            raise RuntimeError(str(exc)) from None
+
+    @classmethod
+    def _validate_identity(cls, backend: str) -> None:
+        if resolve_auth_enabled(cls.AUTH_ENABLED, backend) and backend != "database":
+            raise RuntimeError(
+                "AUTH_ENABLED requires the PostgreSQL backend: accounts and sessions are stored "
+                "in the database. Set DATABASE_URL, or AUTH_ENABLED=false for a local workspace."
+            )
+        if cls.AUTH_SESSION_IDLE_MINUTES > cls.AUTH_SESSION_LIFETIME_HOURS * 60:
+            raise RuntimeError("AUTH_SESSION_IDLE_MINUTES cannot exceed AUTH_SESSION_LIFETIME_HOURS.")
+        # The database refuses one-time links valid for more than 7 days and
+        # lockout thresholds above 1000 (migration 0004); fail at startup instead.
+        if cls.AUTH_VERIFY_TOKEN_HOURS > 168:
+            raise RuntimeError("AUTH_VERIFY_TOKEN_HOURS cannot exceed 168 (7 days).")
+        if cls.AUTH_RESET_TOKEN_MINUTES > 7 * 24 * 60:
+            raise RuntimeError("AUTH_RESET_TOKEN_MINUTES cannot exceed 10080 (7 days).")
+        if cls.AUTH_LOCKOUT_THRESHOLD > 1000:
+            raise RuntimeError("AUTH_LOCKOUT_THRESHOLD cannot exceed 1000.")
+        if cls.REQUIRE_EMAIL_VERIFICATION and cls.EMAIL_PROVIDER == "none":
+            raise RuntimeError("REQUIRE_EMAIL_VERIFICATION needs an EMAIL_PROVIDER to deliver the links.")
+        if cls.EMAIL_PROVIDER != "none":
+            if not cls.EMAIL_FROM:
+                raise RuntimeError("EMAIL_FROM must be set when EMAIL_PROVIDER is configured.")
+            if not cls.PUBLIC_BASE_URL:
+                raise RuntimeError("PUBLIC_BASE_URL must be set so emailed links point at the console.")
+        if cls.EMAIL_PROVIDER == "smtp" and not cls.SMTP_HOST:
+            raise RuntimeError("EMAIL_PROVIDER=smtp requires SMTP_HOST.")
 
 
 class DevelopmentConfig(BaseConfig):
@@ -179,12 +351,42 @@ class TestingConfig(BaseConfig):
     HISTORY_BACKEND = "memory"
     DB_STARTUP_CHECK = False
     HISTORY_RETENTION_DAYS = 0
+    # PostgreSQL tests generate a throwaway key per run (tests/pg_support.py).
+    DB_IDENTITY_KEY = None
+    DB_IDENTITY_KEY_ID = "k1"
+
+    # The default suite exercises the anonymous local workspace. Identity
+    # tests opt in with their own subclasses. Every auth knob is pinned here
+    # so a developer's shell environment cannot change test behaviour.
+    SECRET_KEY = "testing-only-secret-key-not-for-real-use"
+    AUTH_ENABLED = False
+    AUTH_COOKIE_SECURE = False
+    AUTH_COOKIE_SAMESITE = "lax"
+    CSRF_TRUSTED_ORIGINS: tuple[str, ...] = ()
+    AUTH_LOGIN_RATE_LIMIT = 0
+    AUTH_REGISTER_RATE_LIMIT = 0
+    AUTH_RECOVERY_RATE_LIMIT = 0
+    AUTH_LOCKOUT_THRESHOLD = 10
+    AUTH_LOCKOUT_MINUTES = 15
+    REQUIRE_EMAIL_VERIFICATION = False
+    REGISTRATION_OPEN = True
+    PASSWORD_MIN_LENGTH = 12
+    # Deliberately cheap hashing so the suite stays fast. Never use outside tests.
+    ARGON2_TIME_COST = 1
+    ARGON2_MEMORY_COST_KIB = 1_024
+    ARGON2_PARALLELISM = 1
+    TRUSTED_PROXY_COUNT = 0
+    EMAIL_PROVIDER = "none"
+    EMAIL_FROM = None
+    PUBLIC_BASE_URL = None
 
 
 class ProductionConfig(BaseConfig):
     """Production profile: history remains private unless explicitly enabled."""
 
     DB_SSLMODE = _get_choice("DB_SSLMODE", SSL_MODES, default="require")
+    DB_REQUIRE_ROW_SECURITY = _get_flag("DB_REQUIRE_ROW_SECURITY", True)
+    AUTH_COOKIE_SECURE = _get_bool("AUTH_COOKIE_SECURE", True)
 
     @classmethod
     def validate(cls) -> None:
@@ -197,6 +399,39 @@ class ProductionConfig(BaseConfig):
             raise RuntimeError(
                 "Production history requires DATABASE_URL (PostgreSQL). "
                 "Set HISTORY_BACKEND=memory explicitly to accept non-persistent history."
+            )
+        cls._validate_production_identity()
+
+    @classmethod
+    def _validate_production_identity(cls) -> None:
+        if cls.history_backend() == "database" and not cls.DB_IDENTITY_KEY:
+            # Without it every signed-in request would be refused by the database.
+            raise RuntimeError(
+                "DB_IDENTITY_KEY must be configured with the PostgreSQL backend in production "
+                "(docs/IDENTITY_TRUST.md)."
+            )
+        auth_enabled = cls.auth_enabled()
+        if cls.ENABLE_HISTORY_ENDPOINTS and not auth_enabled:
+            # History holds analyzed messages; in production it is never anonymous.
+            raise RuntimeError("ENABLE_HISTORY_ENDPOINTS requires AUTH_ENABLED in production.")
+        if cls.EMAIL_PROVIDER == "file":
+            raise RuntimeError("EMAIL_PROVIDER=file writes links to disk and is for development only.")
+        if cls.EMAIL_PROVIDER == "smtp" and cls.SMTP_SECURITY == "none":
+            raise RuntimeError("Production SMTP must use SMTP_SECURITY=starttls or ssl.")
+        if cls.PUBLIC_BASE_URL and not cls.PUBLIC_BASE_URL.startswith("https://"):
+            raise RuntimeError("PUBLIC_BASE_URL must use https in production.")
+        if not auth_enabled:
+            return
+        if not cls.AUTH_COOKIE_SECURE:
+            raise RuntimeError("AUTH_COOKIE_SECURE cannot be disabled in production.")
+        if (
+            cls.ARGON2_MEMORY_COST_KIB < ARGON2_MIN_PRODUCTION_MEMORY_KIB
+            or cls.ARGON2_TIME_COST < ARGON2_MIN_PRODUCTION_TIME_COST
+        ):
+            raise RuntimeError(
+                "Argon2 parameters are below the production floor "
+                f"(ARGON2_MEMORY_COST_KIB >= {ARGON2_MIN_PRODUCTION_MEMORY_KIB}, "
+                f"ARGON2_TIME_COST >= {ARGON2_MIN_PRODUCTION_TIME_COST})."
             )
 
 

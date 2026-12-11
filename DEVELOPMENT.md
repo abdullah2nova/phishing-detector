@@ -48,16 +48,20 @@ app/
 │   ├── __init__.py
 │   ├── analyze_routes.py       # POST /api/analyze
 │   ├── url_routes.py           # POST /api/url-check
-│   ├── history_routes.py       # GET /api/history
+│   ├── history_routes.py       # GET /api/history, /api/history/<id>
 │   ├── stats_routes.py         # GET /api/stats
+│   ├── auth_routes.py          # /api/auth/*  (sign-in, registration, recovery)
+│   ├── account_routes.py       # /api/account/*  (own profile, password, sessions)
+│   ├── admin_routes.py         # /api/admin/*  (users, audit log, settings)
 │   └── index_routes.py         # GET / (health check)
+├── auth/                       # Identity and access: policy, permissions, sessions, accounts, CLI
 ├── services/
 │   ├── __init__.py
 │   ├── phishing_analyzer.py    # Keyword + pattern analysis
 │   ├── url_analyzer.py         # URL extraction + scoring
 │   ├── threat_classifier.py    # Orchestrator + AI integration
 │   └── history_service.py      # Backend selection + in-memory store
-├── db/                         # PostgreSQL: models, repository, engine, CLI
+├── db/                         # PostgreSQL: models (incl. account_models.py), repository, engine, CLI
 ├── models/
 │   ├── __init__.py
 │   └── analysis_result.py      # Dataclasses for JSON responses
@@ -72,7 +76,7 @@ run.py                          # Entry point
 requirements.txt                # Dependencies
 tests/                          # Test suite (see README for counts)
 migrations/                     # Alembic migrations (flask db ...)
-docs/                           # Database architecture, setup, operations
+docs/                           # Database, authentication, authorization, security, operations
 examples.py                     # Demo script
 README.md                       # User documentation
 .gitignore                      # VCS exclusions
@@ -223,10 +227,82 @@ Routes reach the store only through `get_history_store()` and `save_to_history()
 
 | Method | Used by |
 |---|---|
-| `add(record, processing_time_ms=None)` | `save_to_history()` ← `/api/analyze`, `/api/url-check` (when `STORE_ANALYSIS_HISTORY` is true) |
-| `query(record_type=, levels=, search=, limit=, offset=) -> (records, total)` | `/api/history` |
-| `stats(days=) -> dict` | `/api/stats` |
-| `recent(limit)` | kept for compatibility |
+| `add(record, processing_time_ms=None, owner_id=None)` | `save_to_history()` ← `/api/analyze`, `/api/url-check` (when `STORE_ANALYSIS_HISTORY` is true) |
+| `query(record_type=, levels=, search=, limit=, offset=, owner=) -> (records, total)` | `/api/history` |
+| `get(record_id, owner=)` | `/api/history/<id>` |
+| `stats(days=, owner=) -> dict` | `/api/stats` |
+| `recent(limit, owner=)` | kept for compatibility |
+
+`owner` is an `OwnerScope`: one user's records, unowned records, or everyone.
+It is **required**, with no default, on every read; `owner_id` is required on
+every write (a UUID, or `None` for the local workspace). Get scopes from
+`app/auth/access.py` (`history_scope()`, `stats_scope()`, `own_scope()`,
+`cross_user_record_scope()`); never import `EVERYONE` or `UNOWNED` elsewhere.
+`tests/test_ownership_contract.py` checks this in the source, and fails when a
+new module starts touching the store. Add an isolation case to
+`tests/test_data_isolation.py` for any new route.
+
+### Row-level security: the second check
+
+On PostgreSQL the database repeats the ownership check on its own (migration
+`0003`, [docs/ROW_LEVEL_SECURITY.md](docs/ROW_LEVEL_SECURITY.md)). A query
+that forgets its `WHERE user_id = ...` still returns only the caller's rows,
+so a mistake fails closed. For contributors:
+
+- **Open sessions only through `Database.session()`.** Its `after_begin` hook
+  sends the request's identity (user, session, access mode) as the first
+  statement of every transaction, with `set_config(..., true)`, so it ends with
+  the transaction and never leaks to the next request on a pooled connection.
+  A connection opened any other way has no identity and sees no rows.
+- **Never call `set_config` or `SET phishguard.*` yourself.** Only
+  `app/db/context.py` may, and `tests/test_database_context.py` fails
+  otherwise.
+- **Administrator reads pass an elevation:** `session(elevation="all")` or
+  `session(elevation="unowned")`. The repository derives it from the
+  `OwnerScope`, so routes never choose it. An elevation only *asks*: the
+  database grants it only to a live session of an active administrator,
+  checked at every statement.
+- **There is no general bypass.** `Database.maintenance_session()` (the
+  `maintenance` mode) works only for the schema owner and is used only by
+  `HistoryRetention` for `flask history purge`. A test fails if any other
+  module reaches it.
+- **New table holding user data?** Enable and force row-level security in its
+  migration, add policies, grant the runtime role only what it needs, and add
+  attack cases to `tests/test_row_level_security.py`. New tables otherwise
+  start read-only for the runtime role.
+- **New role or permission?** The role lists in migration `0003`
+  (`GLOBAL_STATISTICS_ROLES`, `HISTORY_REVIEW_ROLES`) must match
+  `app/auth/permissions.py`; a test compares them. Changing them needs a new
+  migration.
+
+### Identity trust: signed contexts and account functions
+
+Since migration `0004` ([docs/IDENTITY_TRUST.md](docs/IDENTITY_TRUST.md)) the
+database honours the identity context only with an HMAC signature made for
+the current transaction with `DB_IDENTITY_KEY`, and the runtime role cannot
+write accounts, sessions, one-time tokens or settings at all. For
+contributors:
+
+- **Set `DB_IDENTITY_KEY` locally** (`python -c "import secrets;
+  print(secrets.token_urlsafe(32))"`) and run `flask --app wsgi db
+  identity-key install` once as the owner. Without it, sign-in answers 503:
+  that is the intended fail-closed behaviour, not a bug.
+- **Change identity data only through `app/auth/identity_store.py`.** Each
+  call names a `phishguard_auth` function; the store signs a capability for
+  that function, its exact arguments and the current transaction. Never
+  `session.add(User(...))`, `update(UserSession)` and so on in web code: the
+  runtime role has no privilege for it. (The operator CLI, connected as the
+  owner, is the one exception, for `create-admin` and `auth cleanup`.)
+- **`User.password_hash` is deferred and raise-loaded.** The runtime role
+  cannot read that column; use `login_credentials` / `current_password_hash`.
+- **New account operation?** Add a function to migration code (a *new*
+  migration, never 0004 itself), give it a capability check as its first
+  statement, re-check in SQL what the database can know (status, role,
+  ownership), add it to `FUNCTIONS` in `identity_store.py`, and extend
+  `tests/test_identity_trust.py`: the argument-binding test then covers it
+  automatically, and a test compares the signature list with the migration.
+- **Tests sign with a per-run key** (`tests/pg_support.py`). Tests that model
+  an attacker bind contexts *without* it.
 
 A record is either an `AnalysisResult` (`record_type == "message"`) or a
 `UrlScanResult` (`record_type == "url"`). Both expose `id`, `created_at`,
@@ -237,13 +313,42 @@ identical to the original response.
 **Rules for persistence code:**
 - All SQL lives in `app/db/history_repository.py`; routes and services never import SQLAlchemy.
 - Wrap driver errors in `StorageUnavailableError` (HTTP 503, generic message). Never return or log SQL, parameters or URLs.
-- Reads select columns explicitly; no lazy-loaded relationships. A history page is two statements, and a test enforces it.
+- Reads select columns explicitly; no lazy-loaded relationships. A history page is two data statements after the identity context, and a test enforces it.
 - Schema changes go through `app/db/models.py` plus a reviewed migration (`flask --app wsgi db revision -m "..." --autogenerate`). See `docs/DATABASE_OPERATIONS.md`.
 - New behavior needs tests in both suites. `tests/test_postgres_history.py` re-runs `tests/test_history_api.py` against PostgreSQL by subclassing it.
 
 **Privacy:** persisted history stores full message text at rest. Retention is
-explicit (`flask history purge`), and the history endpoints have no
-authentication. Keep them disabled outside a single-user local setup.
+explicit (`flask history purge`). With sign-in enabled, each analysis records
+its owner and users see only their own, which the database enforces again.
+Without sign-in, the history endpoints are unauthenticated: keep them to a
+single-user local setup.
+
+## Accounts and Access Control
+
+Sign-in is on whenever the PostgreSQL backend is (override with
+`AUTH_ENABLED`). The pieces a contributor touches most:
+
+- **New route?** Declare who may call it: `@public_endpoint` or
+  `@require_permission(Permission.X)` from `app/auth/policy.py`. An undeclared
+  route is refused at runtime, and `tests/test_auth_unit.py` fails until the
+  route has a policy (public routes must also be added to `EXPECTED_PUBLIC`
+  there, which makes every new public route a reviewed decision).
+- **New permission?** Add it to `Permission` and the role matrix in
+  `app/auth/permissions.py`, update the exact matrix in
+  `tests/test_auth_unit.py`, and mirror it in `frontend/src/types/auth.ts`.
+  The frontend only uses permissions to hide what a role can't use; the
+  server decides.
+- **Reading analyses?** Pass an `OwnerScope` from `app/auth/access.py` (above).
+- **Audit-worthy action?** `audit.record(session, "area.verb", ...)` inside the
+  same transaction, and add the action to `AUDIT_ACTIONS` in
+  `app/auth/audit.py` and `frontend/src/types/auth.ts`. Never put passwords,
+  tokens or analysed content in `details`.
+- **State-changing request from the console?** Use the API client
+  (`frontend/src/services/api/client.ts`). It adds the CSRF header and the
+  right `credentials` mode; never store tokens in `localStorage`.
+
+Design and threat model: `docs/AUTHENTICATION.md`, `docs/AUTHORIZATION.md`,
+`docs/SECURITY.md`. Operator tasks: `docs/ACCOUNT_OPERATIONS.md`.
 
 ## Testing Strategy
 
@@ -284,6 +389,17 @@ python -m unittest tests.test_url_analyzer -v
 
 # Run with coverage
 pytest tests/ --cov=app --cov-report=html
+
+# Include the PostgreSQL suites (history, accounts, authorization, isolation,
+# migrations, row-level security, identity trust). Use a DISPOSABLE database
+# whose name contains "test". The first URL is the owner (fixtures and
+# migrations), the second the runtime role on the same database (the
+# application and the attacks). Without the second, tests/test_row_level_security.py
+# and tests/test_identity_trust.py are skipped. The suite generates its own
+# identity key per run; do not set DB_IDENTITY_KEY for tests.
+TEST_DATABASE_URL=postgresql://phishguard_owner:CHANGE_ME@127.0.0.1:5432/phishguard_test \
+TEST_RUNTIME_DATABASE_URL=postgresql://phishguard_app:CHANGE_ME@127.0.0.1:5432/phishguard_test \
+python -m pytest -q
 
 # Run only new tests (example)
 python -m unittest tests.test_url_analyzer.TestBrandMisspellings -v
@@ -392,6 +508,8 @@ Before submitting changes:
 - Hardcode thresholds in multiple places (put in constants at module top)
 - Forget to validate input in routes
 - Commit secrets or API keys
+- Open database connections outside `Database.session()`, or set `phishguard.*` settings by hand
+- Prove a database protection with the owner or a superuser: they can switch it off
 
 ### ✅ Do
 

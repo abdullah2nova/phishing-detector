@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from app import create_app
 from app.models.analysis_result import UrlScanResult
-from app.services.history_service import InMemoryHistoryStore
+from app.services.history_service import EVERYONE, InMemoryHistoryStore
 from app.services.threat_classifier import classify_message
 from app.services.url_intelligence import UrlAnalysisEngine
 from config import TestingConfig
@@ -166,20 +166,21 @@ class TestHistoryStoreUnit(unittest.TestCase):
             "2026-01-11T08:00:00+00:00",
             "2025-12-01T08:00:00+00:00",  # outside the window
         ):
-            store.add(UrlScanResult(id=created_at, created_at=created_at, finding=engine.analyze("example.com")))
+            store.add(UrlScanResult(id=created_at, created_at=created_at, finding=engine.analyze("example.com")),
+                      owner_id=None)
 
-        timeline = store.stats(days=3, today=date(2026, 1, 11))["timeline"]
+        timeline = store.stats(days=3, today=date(2026, 1, 11), owner=EVERYONE)["timeline"]
         self.assertEqual([day["date"] for day in timeline["series"]], ["2026-01-09", "2026-01-10", "2026-01-11"])
         self.assertEqual([day["total"] for day in timeline["series"]], [0, 0, 2])
         self.assertEqual(timeline["series"][-1]["by_type"], {"message": 0, "url": 2})
 
     def test_store_eviction_applies_across_record_types(self) -> None:
         store = InMemoryHistoryStore(max_items=2)
-        store.add(classify_message(BENIGN_MESSAGE))
+        store.add(classify_message(BENIGN_MESSAGE), owner_id=None)
         store.add(UrlScanResult(id="a", created_at="2026-01-01T00:00:00+00:00",
-                                finding=UrlAnalysisEngine().analyze("example.com")))
-        store.add(classify_message(PHISHING_MESSAGE))
-        items, total = store.query()
+                                finding=UrlAnalysisEngine().analyze("example.com")), owner_id=None)
+        store.add(classify_message(PHISHING_MESSAGE), owner_id=None)
+        items, total = store.query(owner=EVERYONE)
         self.assertEqual(total, 2)
         self.assertEqual([item.record_type for item in items], ["message", "url"])
 

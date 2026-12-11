@@ -52,4 +52,34 @@ def check_database(app: Flask, database: Database) -> str:
             "database": database.safe_target,
             "schema": state,
         })
+    _log_row_security(app, database)
+    _log_identity_trust(app, database)
     return state
+
+
+def _log_row_security(app: Flask, database: Database) -> None:
+    """Say loudly when the runtime role is not held to row-level security."""
+    try:
+        posture = database.row_security_state()
+    except SQLAlchemyError as exc:
+        app.logger.warning("database_row_security_unknown", extra={"error_type": type(exc).__name__})
+        return
+    if posture == "enforced":
+        app.logger.info("database_row_security", extra={"reason": posture})
+        return
+    log = app.logger.error if app.config.get("DB_REQUIRE_ROW_SECURITY") else app.logger.warning
+    log("database_row_security_not_enforced", extra={"reason": posture})
+
+
+def _log_identity_trust(app: Flask, database: Database) -> None:
+    """Say loudly when identities on the runtime connection cannot be trusted (migration 0004)."""
+    try:
+        posture = database.identity_trust_state()
+    except SQLAlchemyError as exc:
+        app.logger.warning("database_identity_trust_unknown", extra={"error_type": type(exc).__name__})
+        return
+    if posture == "enforced":
+        app.logger.info("database_identity_trust", extra={"reason": posture})
+        return
+    log = app.logger.error if app.config.get("DB_REQUIRE_ROW_SECURITY") else app.logger.warning
+    log("database_identity_trust_not_enforced", extra={"reason": posture})

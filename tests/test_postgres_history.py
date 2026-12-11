@@ -25,35 +25,51 @@ from sqlalchemy.pool import NullPool
 
 import test_history_api as memory_suite
 from app import create_app
-from app.db.history_repository import PostgresHistoryStore
+from app.db.engine import Database
+from app.db.history_repository import HistoryRetention, PostgresHistoryStore
 from app.db.schema import alembic_config, expected_head
 from app.models.analysis_result import UrlScanResult, new_id, now_iso
-from app.services.history_service import InMemoryHistoryStore
+from app.services.history_service import EVERYONE, InMemoryHistoryStore
 from app.services.threat_classifier import classify_message
 from app.services.url_intelligence import UrlAnalysisEngine
 from app.utils.errors import StorageUnavailableError
 from config import TestingConfig, normalize_database_url
 
+import pg_support
+
 TEST_DATABASE_URL = normalize_database_url(os.environ.get("TEST_DATABASE_URL"), setting="TEST_DATABASE_URL")
 requires_postgres = unittest.skipUnless(
     TEST_DATABASE_URL, "TEST_DATABASE_URL is not set; PostgreSQL integration tests skipped."
+)
+# The application runs as the runtime role when TEST_RUNTIME_DATABASE_URL is set
+# (tests/pg_support.py); fixtures inspect as the owner in the maintenance context.
+APP_DATABASE_URL = (
+    normalize_database_url(os.environ.get("TEST_RUNTIME_DATABASE_URL"), setting="TEST_RUNTIME_DATABASE_URL")
+    or TEST_DATABASE_URL
 )
 
 PHISHING_MESSAGE = memory_suite.PHISHING_MESSAGE
 BENIGN_MESSAGE = memory_suite.BENIGN_MESSAGE
 LINK_MESSAGE = "Your parcel is held. Pay the fee at http://dhl-parcel-fee.top/pay?id=8812 within 24 hours."
 HISTORY_TABLES = "detection_indicators, url_findings, analyses"
+# Identity tables (migration 0002) are linked to analyses by foreign keys, so
+# the fixture resets them together with the history tables.
+IDENTITY_TABLES = "audit_events, system_settings, account_tokens, user_sessions, users"
 
 _engine = None
 
 
 class PostgresTestConfig(TestingConfig):
     HISTORY_BACKEND = "database"
-    DATABASE_URL = TEST_DATABASE_URL
+    DATABASE_URL = APP_DATABASE_URL
+    MIGRATION_DATABASE_URL = TEST_DATABASE_URL
     DB_SSLMODE = None
     DB_POOL_SIZE = 2
     DB_MAX_OVERFLOW = 2
     DB_STARTUP_CHECK = False
+    # This run's throwaway key (migration 0004 signs every database identity).
+    DB_IDENTITY_KEY = pg_support.TEST_IDENTITY_KEY
+    DB_IDENTITY_KEY_ID = pg_support.TEST_IDENTITY_KEY_ID
 
 
 class PrivatePostgresConfig(PostgresTestConfig):
@@ -70,10 +86,16 @@ def setUpModule() -> None:
             "Refusing to run destructive integration tests: the TEST_DATABASE_URL "
             "database name must contain 'test'."
         )
-    _engine = create_engine(TEST_DATABASE_URL, poolclass=NullPool, hide_parameters=True)
-    with _engine.begin() as connection:
-        connection.execute(text(f"DROP TABLE IF EXISTS {HISTORY_TABLES}, alembic_version CASCADE"))
+    pg_support.check_test_database_urls()
+    _engine = create_engine(
+        TEST_DATABASE_URL,
+        poolclass=NullPool,
+        hide_parameters=True,
+        connect_args={"options": pg_support.INSPECTION_OPTIONS},
+    )
+    pg_support.drop_schema()  # every PhishGuard table and schema, including 0003/0004's
     _upgrade("head")
+    pg_support.install_test_key()
 
 
 def tearDownModule() -> None:
@@ -95,7 +117,7 @@ def _downgrade(revision: str) -> None:
 
 def _truncate() -> None:
     with _engine.begin() as connection:
-        connection.execute(text(f"TRUNCATE {HISTORY_TABLES} RESTART IDENTITY CASCADE"))
+        connection.execute(text(f"TRUNCATE {HISTORY_TABLES}, {IDENTITY_TABLES} RESTART IDENTITY CASCADE"))
 
 
 def _scalar(sql: str, **params):
@@ -189,11 +211,11 @@ class TestPostgresPersistence(PostgresAppMixin, unittest.TestCase):
         memory = InMemoryHistoryStore()
         database = self.app.extensions["history_store"]
         for record in records:
-            memory.add(record)
-            database.add(record)
+            memory.add(record, owner_id=None)
+            database.add(record, owner_id=None)
 
-        expected = memory.stats(days=7)
-        actual = database.stats(days=7)
+        expected = memory.stats(days=7, owner=EVERYONE)
+        actual = database.stats(days=7, owner=EVERYONE)
         for key in ("total_analyzed", "average_score", "by_type", "timeline", "url_classifications", "urls_analyzed"):
             self.assertEqual(actual[key], expected[key], key)
         self.assertEqual(dict(actual["by_level"]), dict(expected["by_level"]))
@@ -214,7 +236,17 @@ class TestPostgresPersistence(PostgresAppMixin, unittest.TestCase):
         finally:
             event.remove(engine, "before_cursor_execute", listener)
         self.assertEqual(data["count"], 10)
-        self.assertEqual(len(statements), 2, statements)  # count + page: no N+1
+        # Every transaction opens by binding the row-level security context
+        # (app/db/context.py), before any query. The workspace context is
+        # signed (migration 0004), which costs one more round trip first:
+        # reading the transaction binding the signature covers.
+        binding = [sql for sql in statements if "pg_backend_pid()" in sql]
+        context = [sql for sql in statements if "set_config('phishguard." in sql]
+        queries = [sql for sql in statements if sql not in context and sql not in binding]
+        self.assertEqual(len(binding), 1, statements)
+        self.assertEqual(len(context), 1, statements)
+        self.assertEqual(statements[:2], [binding[0], context[0]])
+        self.assertEqual(len(queries), 2, statements)  # count + page: no N+1
 
     def test_search_is_literal_unicode_aware_and_covers_url_fields(self) -> None:
         self.client.post("/api/analyze", json={"message": "Подтвердите ПАРОЛЬ: 100% safe_mode"})
@@ -250,8 +282,9 @@ class TestPostgresPersistence(PostgresAppMixin, unittest.TestCase):
             "2026-01-11T08:00:00+00:00",
             "2025-12-01T08:00:00+00:00",  # outside the window
         ):
-            store.add(UrlScanResult(id=new_id(), created_at=created_at, finding=engine.analyze("example.com")))
-        timeline = store.stats(days=3, today=date(2026, 1, 11))["timeline"]
+            store.add(UrlScanResult(id=new_id(), created_at=created_at, finding=engine.analyze("example.com")),
+                      owner_id=None)
+        timeline = store.stats(days=3, today=date(2026, 1, 11), owner=EVERYONE)["timeline"]
         self.assertEqual([day["date"] for day in timeline["series"]], ["2026-01-09", "2026-01-10", "2026-01-11"])
         self.assertEqual([day["total"] for day in timeline["series"]], [0, 0, 2])
         self.assertEqual(timeline["series"][-1]["by_type"], {"message": 0, "url": 2})
@@ -271,12 +304,12 @@ class TestPostgresIntegrity(PostgresAppMixin, unittest.TestCase):
         self.assertTrue(record.url_findings)
         record.url_findings[0].classification = "NOT_A_VERDICT"  # violates a url_findings CHECK
         with self.assertRaises(StorageUnavailableError):
-            store.add(record)
+            store.add(record, owner_id=None)
         self.assertEqual(_scalar("SELECT count(*) FROM analyses"), 0)
         self.assertEqual(_scalar("SELECT count(*) FROM url_findings"), 0)
         self.assertEqual(_scalar("SELECT count(*) FROM detection_indicators"), 0)
         # The pool is healthy afterwards.
-        store.add(classify_message(BENIGN_MESSAGE))
+        store.add(classify_message(BENIGN_MESSAGE), owner_id=None)
         self.assertEqual(_scalar("SELECT count(*) FROM analyses"), 1)
 
     def test_check_constraints_reject_invalid_rows(self) -> None:
@@ -325,7 +358,7 @@ class TestPostgresRetention(PostgresAppMixin, unittest.TestCase):
     def _add_at(self, created_at: datetime) -> str:
         record = classify_message(LINK_MESSAGE)
         record.created_at = created_at.isoformat()
-        self.app.extensions["history_store"].add(record)
+        self.app.extensions["history_store"].add(record, owner_id=None)
         return record.id
 
     def test_purge_removes_only_older_records_in_batches(self) -> None:
@@ -333,12 +366,15 @@ class TestPostgresRetention(PostgresAppMixin, unittest.TestCase):
         for days_old in (400, 200, 120):
             self._add_at(now - timedelta(days=days_old))
         recent_id = self._add_at(now - timedelta(days=5))
-        store: PostgresHistoryStore = self.app.extensions["history_store"]
+        # The purge is an operator task run as the schema owner (`flask history purge`).
+        owner_database = Database(TEST_DATABASE_URL, pool_size=1, max_overflow=0)
+        self.addCleanup(owner_database.dispose)
+        retention = HistoryRetention(owner_database)
         cutoff = now - timedelta(days=90)
 
-        self.assertEqual(store.count_older_than(cutoff), 3)
-        self.assertEqual(store.purge_older_than(cutoff, batch_size=2), 3)
-        self.assertEqual(store.count_older_than(cutoff), 0)
+        self.assertEqual(retention.count_older_than(cutoff), 3)
+        self.assertEqual(retention.purge_older_than(cutoff, batch_size=2), 3)
+        self.assertEqual(retention.count_older_than(cutoff), 0)
         remaining = self.client.get("/api/history").get_json()
         self.assertEqual([item["id"] for item in remaining["results"]], [recent_id])
         orphans = _scalar(
@@ -440,6 +476,10 @@ class TestPostgresMigrations(unittest.TestCase):
 
     def test_downgrade_refuses_to_drop_stored_history(self) -> None:
         _truncate()
+        # Past 0004 first: it refuses while identity keys are installed (tested in
+        # tests/test_identity_trust_migration.py), so empty the key store as an operator would.
+        pg_support.remove_test_keys()
+        self.addCleanup(pg_support.install_test_key)
         with _engine.begin() as connection:
             connection.execute(text(
                 "INSERT INTO analyses (id, analysis_type, input_text, score, risk_level, ai_status, "
@@ -454,6 +494,8 @@ class TestPostgresMigrations(unittest.TestCase):
 
     def test_empty_schema_round_trips_down_and_up(self) -> None:
         _truncate()
+        pg_support.remove_test_keys()
+        self.addCleanup(pg_support.install_test_key)
         _downgrade("base")
         self.assertIsNone(_scalar("SELECT to_regclass('analyses')"))
         self.assertIsNone(_scalar("SELECT version_num FROM alembic_version"))

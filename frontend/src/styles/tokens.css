@@ -52,8 +52,11 @@
   --grid: #1f2d45;
   --axis: #34486b;
 
-  /* Type */
-  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', sans-serif;
+  /* Type. System fonts only (the CSP allows no font CDNs). The Arabic entries
+     are fallbacks for names and analyzed text: Segoe UI already covers Arabic on
+     Windows; Noto Sans Arabic, Geeza Pro and Tahoma cover Linux and macOS. */
+  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, Roboto, 'Noto Sans', 'Noto Sans Arabic',
+    'Geeza Pro', Tahoma, 'Helvetica Neue', sans-serif;
   --font-mono: 'Cascadia Mono', 'Cascadia Code', Consolas, ui-monospace, 'SFMono-Regular', Menlo, monospace;
   --fs-xs: 0.75rem;
   --fs-sm: 0.8125rem;

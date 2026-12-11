@@ -1,4 +1,6 @@
-"""GET /api/history -- recent analysis results, newest first.
+"""Analysis history.
+
+GET /api/history -- recent analysis results, newest first.
 
 Query parameters (all optional):
   limit   1-200, default 50
@@ -6,13 +8,23 @@ Query parameters (all optional):
   type    "message" or "url"
   level   comma-separated subset of LOW, MEDIUM, HIGH
   q       case-insensitive substring search over message text or URL (<= 200 chars)
+  scope   "mine" (default), or "all" / "legacy" for administrators -- see app/auth/access.py
+
+GET /api/history/<id> -- one record. The caller's own records only;
+administrators may open any record (audited). Anything else is a 404,
+whether or not the ID exists.
 """
 
 from __future__ import annotations
 
 from flask import Blueprint, abort, current_app, jsonify, request
 
-from app.services.history_service import RECORD_TYPES, RISK_LEVELS, get_history_store
+from app.auth.access import cross_user_record_scope, history_scope, log_cross_user_access, own_scope
+from app.auth.errors import NotFound
+from app.auth.permissions import Permission
+from app.auth.policy import require_permission
+from app.auth.runtime import require_principal
+from app.services.history_service import RECORD_TYPES, RISK_LEVELS, get_history_store, parse_record_id
 from app.utils.errors import ValidationError
 
 history_bp = Blueprint("history", __name__)
@@ -21,6 +33,7 @@ MAX_SEARCH_LENGTH = 200
 
 
 @history_bp.route("/api/history", methods=["GET"])
+@require_permission(Permission.HISTORY_READ_OWN)
 def history_route():
     if not current_app.config["ENABLE_HISTORY_ENDPOINTS"]:
         abort(404)
@@ -44,6 +57,7 @@ def history_route():
         search=search,
         limit=limit,
         offset=offset,
+        owner=history_scope(request.args.get("scope")),
     )
     return jsonify({
         "count": len(items),
@@ -52,6 +66,26 @@ def history_route():
         "limit": limit,
         "results": [item.to_dict() for item in items],
     }), 200
+
+
+@history_bp.route("/api/history/<record_id>", methods=["GET"])
+@require_permission(Permission.HISTORY_READ_OWN)
+def history_record_route(record_id: str):
+    if not current_app.config["ENABLE_HISTORY_ENDPOINTS"]:
+        abort(404)
+    parsed = parse_record_id(record_id)
+    if parsed is None:
+        raise NotFound("Analysis not found.")
+    store = get_history_store()
+    item = store.get(parsed, owner=own_scope())
+    wider = cross_user_record_scope() if item is None else None
+    if wider is not None:
+        item = store.get(parsed, owner=wider)
+        if item is not None:
+            log_cross_user_access(require_principal().user_id, {"scope": "record", "record": parsed.hex})
+    if item is None:
+        raise NotFound("Analysis not found.")
+    return jsonify(item.to_dict()), 200
 
 
 def _parse_levels(raw: str) -> list[str] | None:

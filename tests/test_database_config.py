@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import logging
 import os
+import secrets
 import unittest
 from unittest.mock import patch
 
@@ -94,6 +95,7 @@ class TestConfigValidation(unittest.TestCase):
             SECRET_KEY = "x"
             STORE_ANALYSIS_HISTORY = True
             DATABASE_URL = "postgresql+psycopg://u:p@db/app"
+            DB_IDENTITY_KEY = secrets.token_urlsafe(32)  # required with a database (migration 0004)
 
         class ExplicitMemory(ProductionConfig):
             SECRET_KEY = "x"
@@ -110,6 +112,13 @@ class TestConfigValidation(unittest.TestCase):
 
         for config in (WithDatabase, ExplicitMemory, HistoryDisabled):
             config.validate()
+
+        class DatabaseWithoutKey(WithDatabase):
+            DB_IDENTITY_KEY = None
+
+        with self.assertRaises(RuntimeError) as ctx:
+            DatabaseWithoutKey.validate()
+        self.assertIn("DB_IDENTITY_KEY", str(ctx.exception))
 
     def test_production_requires_tls_by_default(self) -> None:
         if "DB_SSLMODE" not in os.environ:

@@ -1,6 +1,6 @@
 # Phishing Guard: Explainable Phishing Detection
 
-A phishing and social-engineering detection platform: a Flask API that uses layered rule-based heuristics plus optional AI-powered semantic analysis, and a React + TypeScript analyst console (`frontend/`) for investigating messages and URLs, reviewing history, and reporting on trends.
+A phishing and social-engineering detection platform: a Flask API that uses layered rule-based heuristics plus optional AI-powered semantic analysis, and a React + TypeScript analyst console (`frontend/`) for investigating messages and URLs, reviewing history, and reporting on trends. Backed by PostgreSQL, it adds accounts: server-side sessions, three roles, history that each user sees only for themselves, and an audit log.
 
 > **Quick start (Windows, two terminals)**
 > ```powershell
@@ -40,7 +40,10 @@ Every score includes detailed reasoning, making verdicts transparent and auditab
 - ✅ **RESTful API** – JSON-based message and URL analysis endpoints
 - ✅ **History Tracking** – Message analyses *and* URL scans, filterable by type, risk level, and text. Persistent in **PostgreSQL** when `DATABASE_URL` is set; in-memory otherwise (see [Database](#database-postgresql))
 - ✅ **Reporting Data** – `/api/stats` provides per-type breakdowns, a daily timeline, tactic and indicator counts
-- ✅ **Analyst Web Console** – Dashboard, Message Analyzer, URL Scanner, History, Threat Reports, Settings (see [Web console](#web-console))
+- ✅ **Accounts and Access Control** – Registration, sign-in, password reset and email confirmation. Argon2id password hashing, server-side sessions in HttpOnly cookies with CSRF protection, roles `user` / `analyst` / `admin` with deny-by-default permissions, per-user history and an append-only audit log (see [Accounts and sign-in](#accounts-and-sign-in))
+- ✅ **Database-Enforced Isolation** – PostgreSQL row-level security repeats every ownership check inside the database, so a query that forgets its filter still returns only the caller's rows. The application connects as a restricted role that cannot delete history, change the schema or switch the policies off (see [docs/ROW_LEVEL_SECURITY.md](docs/ROW_LEVEL_SECURITY.md))
+- ✅ **Signed Database Identity** – Every identity the database trusts carries an HMAC signature bound to one connection and one transaction, and every account change goes through narrow database functions. Someone who steals the runtime role's password, or injects SQL outside a request, cannot claim to be another user, read other sessions, or change roles (see [docs/IDENTITY_TRUST.md](docs/IDENTITY_TRUST.md))
+- ✅ **Analyst Web Console** – Dashboard, Message Analyzer, URL Scanner, History, Threat Reports, Settings, plus sign-in, account and administration pages (see [Web console](#web-console))
 - ✅ **Production-Ready Architecture** – Clean separation of concerns, error handling, type hints
 
 ## How It Works
@@ -118,10 +121,25 @@ phishguard_api/
 │   ├── routes/                   # HTTP layer (request/response only)
 │   │   ├── analyze_routes.py     # POST /api/analyze
 │   │   ├── url_routes.py         # POST /api/url-check
-│   │   ├── history_routes.py     # GET /api/history
+│   │   ├── history_routes.py     # GET /api/history, /api/history/<id>
 │   │   ├── stats_routes.py       # GET /api/stats
+│   │   ├── auth_routes.py        # /api/auth/*: register, sign in and out, reset, verify
+│   │   ├── account_routes.py     # /api/account/*: profile, password, own sessions
+│   │   ├── admin_routes.py       # /api/admin/*: users, audit log, settings
 │   │   ├── health_routes.py      # GET /health, /health/live, /health/ready
 │   │   └── index_routes.py       # GET / (status page)
+│   ├── auth/                     # Identity and access (when sign-in is enabled)
+│   │   ├── policy.py             # Per-route access policy and CSRF checks (deny by default)
+│   │   ├── permissions.py        # Roles and the permissions each one grants
+│   │   ├── access.py             # History and stats scopes; audit of cross-user reads
+│   │   ├── accounts.py           # Registration, sign-in, lockout, reset, verification
+│   │   ├── sessions.py           # Server-side session store and cookie handling
+│   │   ├── identity_store.py     # Calls the signed account functions (migration 0004)
+│   │   ├── passwords.py          # Argon2id hashing, rehash on sign-in, password policy
+│   │   ├── tokens.py             # Session, link and CSRF tokens (only hashes are stored)
+│   │   ├── admin.py, audit.py    # User administration guard rails; the audit trail
+│   │   ├── mail.py               # Email providers: none, file (development), smtp
+│   │   └── cli.py                # flask users … / flask auth cleanup
 │   ├── services/                 # Business logic
 │   │   ├── url_analyzer.py       # URL extraction from message text (+ legacy URL scorer)
 │   │   ├── url_intelligence.py   # Offline URL engine: normalize → features → signals → score
@@ -131,8 +149,12 @@ phishguard_api/
 │   │   └── history_service.py    # Backend selection, in-memory store, outage-safe saving
 │   ├── db/                       # PostgreSQL persistence (SQLAlchemy 2 + psycopg 3)
 │   │   ├── models.py             # Tables, CHECK constraints, indexes
+│   │   ├── account_models.py     # Users, sessions, one-time tokens, audit events, settings
 │   │   ├── history_repository.py # PostgresHistoryStore: SQL filtering, search, stats, purge
-│   │   ├── engine.py             # Pool, timeouts, sessions, health probes, slow-query log
+│   │   ├── engine.py             # Pool, timeouts, sessions, identity context hook, health and RLS probes
+│   │   ├── context.py            # Row-level security identity: validated, transaction-scoped settings
+│   │   ├── assertions.py         # HMAC identity assertions and capabilities, bound to a transaction
+│   │   ├── identity_keys.py      # Install, list and retire identity keys (schema owner)
 │   │   ├── schema.py             # Alembic helpers (expected revision)
 │   │   └── cli.py                # flask db … / flask history purge
 │   ├── models/                   # Data models
@@ -151,20 +173,33 @@ phishguard_api/
 │   ├── test_history_api.py       # Unified history, filters, stats
 │   ├── test_database_config.py   # DB config, row mapping, outage behavior (no server needed)
 │   ├── test_postgres_history.py  # Real-PostgreSQL integration suite (opt-in: TEST_DATABASE_URL)
+│   ├── test_auth_unit.py         # Identity units: passwords, tokens, permission matrix, route policies
+│   ├── test_auth_api.py          # Sign-in, sessions, CSRF, reset, verification (PostgreSQL)
+│   ├── test_authorization.py     # RBAC matrix, escalation attempts, admin guard rails (PostgreSQL)
+│   ├── test_data_isolation.py    # Per-user history and stats, IDOR, legacy records (PostgreSQL)
+│   ├── test_identity_migration.py # Migration 0002: data kept, grants, guarded downgrade (PostgreSQL)
+│   ├── test_ownership_contract.py # History store ownership contract, architecture rules, BOLA by role
+│   ├── test_concurrency.py       # Multi-threaded races: reset links, lockout, admin guard rails (PostgreSQL)
+│   ├── test_database_context.py  # RLS identity rules, access modes, architecture rules (no server needed)
+│   ├── test_row_level_security.py # RLS attacks as the real runtime role: SQL, roles, pooling, escalation (PostgreSQL)
+│   ├── test_rls_migration.py     # Migration 0003: rows kept, policies, grants, reversible (PostgreSQL)
+│   ├── test_identity_trust.py    # Forged and replayed identities, account functions, keys, as the runtime role (PostgreSQL)
+│   ├── test_identity_trust_migration.py # Migration 0004: data kept, hardening, guarded downgrade (PostgreSQL)
+│   ├── pg_support.py             # Shared PostgreSQL test helpers
 │   └── conftest.py               # Keeps tests away from any configured DATABASE_URL
 ├── migrations/                   # Alembic environment and versioned migrations
 ├── docker/postgres/initdb/       # Role/database bootstrap (used by Docker and native setups)
-├── docs/                         # DATABASE.md, DATABASE_SETUP.md, DATABASE_OPERATIONS.md
+├── docs/                         # Database, authentication, authorization, security and operations guides
 ├── docker-compose.yml            # Optional local PostgreSQL (+ pgAdmin profile)
 ├── alembic.ini                   # Migration settings (no credentials)
 ├── frontend/                     # React + TypeScript web console (Vite)
 │   └── src/
-│       ├── app/                  # App root, routing, preferences & API-status providers
-│       ├── pages/                # One component per route
-│       ├── components/           # layout/, ui/, charts/, analysis/, history/
+│       ├── app/                  # App root, routing and route guards; preferences, API-status and auth providers
+│       ├── pages/                # One component per route (auth/, account/ and admin/ for identity pages)
+│       ├── components/           # layout/, ui/, charts/, analysis/, history/, auth/, forms/, admin/
 │       ├── services/api/         # Central API client, typed endpoints, error model
 │       ├── hooks/                # Data fetching (query/mutation), debounce
-│       ├── types/api.ts          # Types mirroring the Flask serializers
+│       ├── types/                # api.ts and auth.ts mirror the Flask serializers
 │       ├── utils/                # Formatting, validation, risk metadata, safe text helpers
 │       ├── styles/               # Design tokens, layout, components
 │       └── test/                 # Vitest + Testing Library suites and fixtures
@@ -180,6 +215,7 @@ phishguard_api/
 - **Layered separation**: Routes only handle HTTP; services contain logic; models only shape data
 - **Testability**: All analysis is pure functions (no side effects)
 - **Pluggable persistence**: One history interface, two backends (memory, PostgreSQL); routes and the UI are backend-agnostic
+- **Deny by default**: Every route declares who may call it, in one place; a route without a declaration is refused
 - **AI-optional**: Gracefully degrades when API key is not set
 
 ## Installation
@@ -223,17 +259,47 @@ docker compose up -d postgres            # or any PostgreSQL 14+ (docs/DATABASE_
 # .env: DATABASE_URL=postgresql://phishguard_app:…@127.0.0.1:5432/phishguard
 #       MIGRATION_DATABASE_URL=postgresql://phishguard_owner:…@127.0.0.1:5432/phishguard
 flask --app wsgi db upgrade              # create/upgrade the schema
-flask --app wsgi db status               # connectivity, schema, pool
+flask --app wsgi db identity-key install # once per key, as the schema owner (needs DB_IDENTITY_KEY)
+flask --app wsgi db status               # connectivity, schema, row security, identity trust, pool
 python run.py
 ```
 
 - **Analyses never fail because of storage.** If the database is down, `/api/analyze` and `/api/url-check` still return results (the save failure is logged). `/api/history` and `/api/stats` return `503 STORAGE_UNAVAILABLE`, and `/health/ready` reports the outage.
-- **No automatic deletion.** Retention is explicit: `flask --app wsgi history purge --older-than-days 90 --yes`. Without `--yes` it is a dry run.
+- **No automatic deletion.** Retention is explicit: `flask --app wsgi history purge --older-than-days 90 --yes`. Without `--yes` it is a dry run. The purge deletes as the owner role (`MIGRATION_DATABASE_URL`), because the runtime role cannot delete history, and it is audited.
+- **Row-level security** (migration `0003`) limits every query on stored analyses to the rows the caller may see, checked against a live session and the account's current role. `flask db status` must show `row security: enforced`.
+- **Identity trust** (migration `0004`) makes the database check an HMAC signature on every identity before the policies use it, and routes every change to accounts, sessions, roles and settings through `SECURITY DEFINER` functions. The runtime role has no direct write on those tables and cannot read password hashes. It needs `DB_IDENTITY_KEY`, installed once with `flask db identity-key install`; `flask db status` must show `identity trust: enforced`. Without the key, the database refuses sign-in and workspace history (fails closed), and production refuses to start. It does not protect against someone who holds the key or the owner role: see [docs/IDENTITY_TRUST.md](docs/IDENTITY_TRUST.md).
 - **Production** requires `DATABASE_URL` whenever history is enabled, unless `HISTORY_BACKEND=memory` is set explicitly. TLS defaults to `sslmode=require`.
 
-Details: [docs/DATABASE.md](docs/DATABASE.md) (architecture, schema, ER diagram, query plans) · [docs/DATABASE_SETUP.md](docs/DATABASE_SETUP.md) · [docs/DATABASE_OPERATIONS.md](docs/DATABASE_OPERATIONS.md) (migrations, backups, monitoring, recovery).
+Details: [docs/DATABASE.md](docs/DATABASE.md) (architecture, schema, ER diagram, query plans) · [docs/DATABASE_SETUP.md](docs/DATABASE_SETUP.md) · [docs/DATABASE_OPERATIONS.md](docs/DATABASE_OPERATIONS.md) (migrations, backups, monitoring, recovery) · [docs/ROW_LEVEL_SECURITY.md](docs/ROW_LEVEL_SECURITY.md) (policies, privileges, trust boundary) · [docs/IDENTITY_TRUST.md](docs/IDENTITY_TRUST.md) (signed identity, account functions, key rotation).
+
+### Accounts and sign-in
+
+Sign-in follows the history store unless `AUTH_ENABLED` says otherwise. Accounts live in PostgreSQL, so there is no sign-in with in-memory history.
+
+| Setup | Sign-in | What the console shows |
+|---|---|---|
+| No `DATABASE_URL` (in-memory history) | off | One local workspace, as before. Keep it on localhost |
+| `DATABASE_URL` set, `AUTH_ENABLED` unset or `true` | on | A sign-in page. Each user sees only their own analyses |
+| `DATABASE_URL` set, `AUTH_ENABLED=false` | off | A local workspace with persistent history. Production refuses the history endpoints in this mode |
+
+Turning it on for a database that already holds history:
+
+```bash
+flask --app wsgi db upgrade                                          # migrations 0002-0004: identity tables, row security, identity trust
+flask --app wsgi db identity-key install                             # installs DB_IDENTITY_KEY (schema owner)
+flask --app wsgi users create-admin --email security-lead@example.com # prompts for the password; runs as the schema owner
+```
+
+- **No default administrator** and no default password. The first one is created from the command line.
+- **New accounts always get the `user` role.** Administrators promote people to `analyst` or `admin`. Close registration with `REGISTRATION_OPEN=false`, or at runtime under Settings → Access control.
+- **Existing analyses stay unowned.** They are not handed to the first account that registers. Only administrators can see them.
+- **Email is optional.** Without a provider, registration signs people in directly, and administrators issue password reset links with `flask --app wsgi users reset-link EMAIL`.
+
+Details: [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) (sign-in, sessions, CSRF, email, API reference) · [docs/AUTHORIZATION.md](docs/AUTHORIZATION.md) (roles, permissions, data isolation) · [docs/SECURITY.md](docs/SECURITY.md) (threat model, controls, residual risks) · [docs/ACCOUNT_OPERATIONS.md](docs/ACCOUNT_OPERATIONS.md) (operator runbook).
 
 ### API Endpoints
+
+> **With sign-in enabled**, every `/api` endpoint except `/api/auth/*` needs a session, and the user's role must grant that endpoint's permission. Otherwise the answer is `401 AUTH_REQUIRED` or `403 FORBIDDEN`. State-changing requests also need the `X-CSRF-Token` header and a same-origin `Origin` (`403 CSRF_FAILED`). The examples below show the local workspace. The identity endpoints (`/api/auth`, `/api/account`, `/api/admin`) are listed in [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) and [docs/AUTHORIZATION.md](docs/AUTHORIZATION.md).
 
 #### POST /api/analyze
 Analyze a message for phishing/social-engineering risk.
@@ -337,8 +403,9 @@ Recent message analyses and URL scans, newest first. Available only when `ENABLE
 | `type` | `message` or `url` | all |
 | `level` | comma-separated `LOW,MEDIUM,HIGH` | all |
 | `q` | literal, case-insensitive text match on message text, URL or hostname (≤ 200 chars) | none |
+| `scope` | `mine`. Administrators may also ask for `all` (every user's records) or `legacy` (records with no owner); both are audited | `mine` |
 
-An invalid `type`, `level` or `q` returns `400 INVALID_INPUT`.
+An invalid `type`, `level`, `q` or `scope` returns `400 INVALID_INPUT`. A `scope` the caller's role does not allow returns `403 FORBIDDEN`. With sign-in enabled, `mine` means the caller's own analyses.
 
 **Response:**
 ```json
@@ -351,8 +418,11 @@ An invalid `type`, `level` or `q` returns `400 INVALID_INPUT`.
 }
 ```
 
+#### GET /api/history/&lt;id&gt;
+One record by ID, in the same shape as a `results` item. Callers get their own records; administrators may open any record, and each such read is audited. Anything else is `404 NOT_FOUND`, whether or not the ID exists, so IDs cannot be probed.
+
 #### GET /api/stats?days=14
-Aggregates over stored history. `days` (1–90, default 14) sets the timeline window. The first three keys are the original contract and are unchanged.
+Aggregates over stored history. `days` (1–90, default 14) sets the timeline window. `scope` is `mine` (default) or `all`. `all` gives organization-wide counts and needs the analyst or administrator role; it carries no message content. The first three keys are the original contract and are unchanged.
 
 ```json
 {
@@ -386,7 +456,7 @@ Minimal liveness check: `{"status": "ok"}`. It never touches the database. `/hea
 
 #### GET /health/ready
 Readiness for load balancers and orchestrators:
-- `200 {"status": "ready", "checks": {"database": "ok", "schema": "ok"}}` when the database is reachable and migrated.
+- `200 {"status": "ready", "checks": {"database": "ok", "schema": "ok"}}` when the database is reachable and migrated. With `DB_REQUIRE_ROW_SECURITY` (on by default in production) the checks also include `"row_security": "enforced"`, and anything else makes the API not ready.
 - `200 {"status": "ready", "checks": {"database": "not_configured"}}` with in-memory history.
 - `503 {"status": "not_ready", ...}` with `"database": "unavailable"`, or `"schema": "missing"` / `"outdated"`.
 
@@ -403,7 +473,14 @@ The `frontend/` app is a React 19 + TypeScript + Vite single-page application. E
 | Message Analyzer | `/analyze` | `POST /api/analyze` |
 | URL Scanner | `/scan` | `POST /api/url-check`, recent scans from `/api/history?type=url` |
 | Analysis History | `/history` | `/api/history` (filters are kept in the URL, so views can be shared) |
-| Settings | `/settings` | Local display preferences, plus backend status from `/health` and `/api/stats` |
+| Settings | `/settings` | Local display preferences, backend status from `/health` and `/api/stats`, sign-in status; registration on/off for administrators |
+| Sign in · Register | `/login`, `/register` | `/api/auth/login`, `/api/auth/register` |
+| Password recovery · Email confirmation | `/forgot-password`, `/reset-password`, `/verify-email` | `/api/auth/*`. Links carry their token after `#`, which browsers never send to a server; the console removes it from the address bar |
+| Profile · Password & security · Sessions | `/account`, `/account/security`, `/account/sessions` | `/api/account/*` |
+| User Management | `/admin/users` | `/api/admin/users` (administrators) |
+| Audit Log | `/admin/audit` | `/api/admin/audit` (administrators) |
+
+The identity pages appear only when sign-in is enabled. Each navigation item and action is shown only to roles that can use it. That is a convenience: the server checks every permission again.
 
 **How it connects.** In development the browser calls `/api/*` on the Vite origin, and Vite proxies those calls to Flask (`PHISHGUARD_API_TARGET`, default `http://127.0.0.1:5000`). No CORS configuration is needed. To serve the API from a different origin, set `VITE_API_BASE_URL` at build time and list the console's origin in the backend's `CORS_ORIGINS`. See `frontend/.env.example`.
 
@@ -423,7 +500,7 @@ For deployment, serve `frontend/dist/` from a static host or reverse proxy that 
 - Never receives or stores API keys; the only `VITE_*` variable is the public API origin.
 - Renders submitted messages and URLs as plain text (no `dangerouslySetInnerHTML`), never as clickable links. Offers "Copy defanged" (`hxxps://evil[.]example`) for sharing.
 - Warns when text contains bidirectional-override or zero-width characters.
-- Sends requests without cookies (`credentials: 'omit'`), with timeouts and an `X-Request-ID`. Error states show the request ID for log correlation.
+- In the local workspace, sends requests without cookies (`credentials: 'omit'`). With sign-in enabled, sends the HttpOnly session cookie to its own origin only (`credentials: 'same-origin'`) and keeps the CSRF token in memory. Session tokens and CSRF tokens never touch `localStorage`. Every request has a timeout and an `X-Request-ID`; error states show the request ID for log correlation.
 - Validates input client-side for fast feedback only; the server remains the security boundary.
 - Keeps only display preferences in `localStorage`, and validates them on load.
 - Risk is never conveyed by color alone, and "Low" is never presented as "safe".
@@ -448,8 +525,11 @@ Run the full test suite:
 python -m pytest -v
 python -m pytest --cov=app --cov-report=html   # with coverage
 
-# Backend + real PostgreSQL integration tests (disposable database; name must contain "test")
-TEST_DATABASE_URL=postgresql://phishguard_owner:…@127.0.0.1:5432/phishguard_test python -m pytest -v
+# Backend + real PostgreSQL integration tests (disposable database; name must contain "test").
+# The runtime-role URL names the same database; the row-level security tests need it.
+TEST_DATABASE_URL=postgresql://phishguard_owner:…@127.0.0.1:5432/phishguard_test \
+TEST_RUNTIME_DATABASE_URL=postgresql://phishguard_app:…@127.0.0.1:5432/phishguard_test \
+python -m pytest -v
 
 # Frontend
 cd frontend
@@ -481,9 +561,35 @@ npm run build
   - atomic rollback, CHECK constraints and cascades
   - retention purge and CLI, slow-query logging without parameters
   - migration drift, idempotence, guarded downgrade and round trip
-- ✅ Frontend: API client error and timeout handling, inert rendering of untrusted content, page flows against mocked API responses
+- ✅ Identity, no server needed: password policy and Argon2id rehash, token and CSRF helpers, the exact permission matrix, an access policy on every route, production configuration refusals
+- ✅ Identity against real PostgreSQL:
+  - registration, sign-in, lockout and enumeration resistance
+  - session expiry, rotation and revocation; CSRF
+  - password reset and email confirmation links
+  - the role matrix, privilege-escalation attempts and administrator guard rails
+  - per-user history and stats, IDOR, legacy records
+  - migration 0002: existing data kept, runtime-role grants, guarded downgrade
+  - the history store's ownership contract: no default owner, validated scopes, no modify or delete path
+  - concurrent requests: single-use reset links, lockout counting, administrators demoting each other, role changes, session revocation, duplicate registration
+- ✅ Row-level security, as the real runtime role (never the owner or a superuser):
+  - identity isolation: users, analysts and administrators see exactly what their role allows; revoked, expired, forged and suspended identities see nothing
+  - direct SQL attacks: unfiltered queries, forged and malformed settings, owner-only modes, `COPY`, planner statistics, UPDATE, DELETE and TRUNCATE attempts
+  - role separation: analysts get counts and no content; a demotion counts at the very next statement
+  - privilege escalation: granting itself rights, disabling or rewriting the policies, reaching the audit trail or the schema
+  - pooling and concurrency: the identity ends with each transaction, nothing crosses between requests or threads sharing a small pool
+  - migration 0003: every row and owner kept, reversible, refuses to drop unknown objects
+  - mutation-checked: seven deliberate weakenings of the policies, the identity check, the grants and the context hook each made the suite fail
+- ✅ Identity trust, as the real runtime role with a stolen password:
+  - forged, replayed, re-bound and unsigned identities see nothing; a signature from one transaction or connection fails in the next
+  - no direct write on accounts, sessions, tokens or settings; no read of password hashes; no way to create functions or grant itself rights
+  - every account function refuses a missing or wrong capability, and the administrator functions keep the last-admin and self-change rules in the database
+  - signatures computed by the application and by the database agree byte for byte, including NULLs and non-ASCII values
+  - key management: install, rotate, retire, refuse to retire the last key; a wrong or missing key fails closed
+  - migration 0004: rows and sessions kept, functions owned and pinned, the downgrade refuses while keys are installed
+  - mutation-checked: ten deliberate weakenings of the signature check, the bindings, the grants, the session and status re-checks and the capability checks each made the suite fail
+- ✅ Frontend: API client error and timeout handling, inert rendering of untrusted content, page flows against mocked API responses, sign-in flows and route guards, session cookie and CSRF header handling, account and administration pages
 
-Current: **158 backend tests**: 120 run everywhere, plus 38 PostgreSQL integration tests that are skipped unless `TEST_DATABASE_URL` is set. There are also **52 frontend tests** (`npm test`). All pass.
+Current: **433 backend tests**: 197 run everywhere, plus 236 PostgreSQL integration tests (history, accounts, authorization, data isolation, concurrency, migrations, row-level security, identity trust) that are skipped unless `TEST_DATABASE_URL` is set. The 45 row-level security tests and 31 of the 37 identity trust tests also need `TEST_RUNTIME_DATABASE_URL`. There are also **107 frontend tests** (`npm test`). All pass.
 
 ## Example Results
 
@@ -545,7 +651,9 @@ Recommendations:
 - [ ] **Caching**: Redis caching for repeated URLs
 - [x] **Analyst Dashboard**: Web console for analysis, history, and reporting (`frontend/`)
 - [ ] **Analyst Verdicts**: Mark analyses as confirmed phishing / false positive
-- [ ] **Authentication**: Required before history can be exposed beyond localhost
+- [x] **Authentication and access control**: Accounts, sessions, roles, per-user history, audit log (`docs/AUTHENTICATION.md`)
+- [ ] **Multi-factor authentication**: TOTP or WebAuthn for administrators first
+- [ ] **Invitations and forced password resets**: Invite links, and a "must change password" flag for incident response
 - [ ] **Batch Analysis**: Analyze multiple messages in one request
 - [ ] **Webhook Notifications**: Alert on HIGH-risk findings
 - [ ] **Custom Brand Lists**: Allow per-organization brand domains
@@ -559,7 +667,8 @@ Recommendations:
 - **Python 3.11+** – Core language
 - **Flask 3.1** – Web framework
 - **Anthropic Claude API** – Optional AI analysis (Haiku 4.5)
-- **PostgreSQL + SQLAlchemy 2 + Alembic + psycopg 3** – Persistent history and migrations (optional in development)
+- **PostgreSQL + SQLAlchemy 2 + Alembic + psycopg 3** – Persistent history, accounts and migrations (optional in development)
+- **argon2-cffi** – Argon2id password hashing
 - **pytest** – Testing framework
 - **stdlib only** – Core analysis (no external dependencies for URL/keyword analysis)
 - **React 19 + TypeScript + Vite** – Web console (React Router for navigation; charts are hand-built SVG)
@@ -573,11 +682,14 @@ Recommendations:
 - ✅ Input validation on all route endpoints
 - ✅ Comprehensive error handling with consistent JSON responses
 - ✅ All SQL uses bound parameters (SQLAlchemy); search input is LIKE-escaped and matched literally
-- ✅ Least-privilege database roles: the runtime role cannot UPDATE, TRUNCATE or change the schema; migrations use a separate owner role
+- ✅ Least-privilege database roles: migrations and account commands use a separate owner role. The runtime role cannot TRUNCATE or change the schema, cannot UPDATE analysis records, cannot write to accounts, sessions, tokens or settings except through signed database functions, cannot read password hashes, and cannot delete accounts, settings or audit events
+- ✅ Passwords hashed with Argon2id. Session, reset and verification tokens are stored only as SHA-256 hashes. Sign-in errors are generic, with per-account lockout and per-IP limits. Threat model and residual risks: [docs/SECURITY.md](docs/SECURITY.md)
+- ✅ Every route declares an access policy, and routes without one are refused. Cross-user reads by administrators are audited
+- ✅ Security headers on every response, including a restrictive Content-Security-Policy and `Cache-Control: no-store` on the API
 - ✅ Database URLs, credentials, SQL and driver errors never appear in API responses; logs carry only `host:port/db` and error types, never parameters
 - ✅ Analysis never dereferences submitted URLs (no DNS/HTTP/redirects), so there is no SSRF path
-- ⚠️ History keeps **full message text** (in process memory, or in PostgreSQL when configured) when `STORE_ANALYSIS_HISTORY` is on (the development default). It is unauthenticated, so keep `ENABLE_HISTORY_ENDPOINTS=false` (the production default) on any shared deployment. Database backups contain the same personal data.
-- ⚠️ The rate limiter is per-process and keys on the client address. Behind a reverse proxy, all clients share one address unless the proxy's address handling is configured.
+- ⚠️ History keeps **full message text** (in process memory, or in PostgreSQL when configured) when `STORE_ANALYSIS_HISTORY` is on (the development default). With sign-in enabled, each user sees only their own analyses. Without sign-in, history is unauthenticated: production refuses `ENABLE_HISTORY_ENDPOINTS` in that mode, and on any other shared deployment it should stay `false`. Database backups contain the same personal data.
+- ⚠️ The rate limiters are per-process and key on the client address. Behind a reverse proxy, set `TRUSTED_PROXY_COUNT` to the number of proxies so the real client address is used; with several processes, each one counts separately.
 
 ## Contributing
 

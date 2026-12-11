@@ -16,5 +16,5 @@ from __future__ import annotations
 import os
 
 os.environ["APP_ENV"] = "testing"
-for _name in ("DATABASE_URL", "MIGRATION_DATABASE_URL", "HISTORY_BACKEND"):
+for _name in ("DATABASE_URL", "MIGRATION_DATABASE_URL", "HISTORY_BACKEND", "DB_IDENTITY_KEY", "DB_IDENTITY_KEY_ID"):
     os.environ.pop(_name, None)

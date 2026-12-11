@@ -1,7 +1,9 @@
 # Database Operations
 
-Runbook for the PostgreSQL history store. Architecture and schema:
-[DATABASE.md](DATABASE.md). First-time setup: [DATABASE_SETUP.md](DATABASE_SETUP.md).
+Runbook for the PostgreSQL store: analysis history and the identity tables.
+Architecture and schema: [DATABASE.md](DATABASE.md). First-time setup:
+[DATABASE_SETUP.md](DATABASE_SETUP.md). Accounts, sessions, registration and
+erasure of a person's data: [ACCOUNT_OPERATIONS.md](ACCOUNT_OPERATIONS.md).
 
 All commands run from the project root. `flask` loads `.env` automatically;
 in CI or production, export the variables instead.
@@ -15,9 +17,19 @@ in CI or production, export the variables instead.
 | `flask --app wsgi db check` | non-zero exit if models and schema drifted |
 | `flask --app wsgi db status` | connectivity, schema state, size estimate, pool counters |
 | `flask --app wsgi history purge [--older-than-days N] [--yes]` | retention purge (dry run by default) |
+| `flask --app wsgi auth cleanup [--older-than-days N] [--yes]` | delete long-dead sessions and one-time tokens (dry run by default) |
+| `flask --app wsgi users …` | account administration; see [ACCOUNT_OPERATIONS.md](ACCOUNT_OPERATIONS.md) |
 
 Migrations connect with `MIGRATION_DATABASE_URL` (owner role) when set,
-otherwise `DATABASE_URL`. Plain `alembic upgrade head` works too.
+otherwise `DATABASE_URL`. Plain `alembic upgrade head` works too. One run is
+one transaction, however many revisions it applies. If any step fails, the
+database stays at the revision it started from.
+
+| Revision | Adds |
+|---|---|
+| `0001_analysis_history` | analyses, URL findings, detection indicators |
+| `0002_identity_access` | users, sessions, one-time tokens, audit events, settings; `analyses.user_id` (existing rows stay `NULL`). Grants the runtime role (`DB_RUNTIME_ROLE`, default `phishguard_app`) its privileges on the new tables when that role exists |
+| `0003_row_level_security` | Row-level security, enabled and forced, on analyses, URL findings and indicators; the `phishguard_rls` schema with the identity-check functions; takes `DELETE` on history and all writes on `alembic_version` from the runtime role. Changes no rows. See [ROW_LEVEL_SECURITY.md](ROW_LEVEL_SECURITY.md) |
 
 ## 1. Migration workflow
 
@@ -59,10 +71,24 @@ otherwise `DATABASE_URL`. Plain `alembic upgrade head` works too.
    remove in a later release. Old and new code can then run side by side.
 
 **Rolling back:** roll back the application first. Downgrade the schema only
-when the migration's downgrade is non-destructive.
-`flask db downgrade base` refuses while `analyses` holds rows. Only after a
-verified backup, and only if the data should really be discarded, re-run with
-`ALLOW_DESTRUCTIVE_DOWNGRADE=1`.
+when the migration's downgrade is non-destructive. The downgrades are guarded:
+
+- `flask db downgrade 0003_row_level_security` removes identity trust
+  (migration 0004): unsigned contexts count again and the runtime role gets
+  back write access to accounts, sessions and tokens. It deletes no account
+  data, but it drops the stored key pads, so it refuses while any identity
+  key is installed, and it stops if someone added their own objects to
+  `phishguard_auth` or `phishguard_keys` (IDENTITY_TRUST.md § 7).
+- `flask db downgrade 0002_identity_access` removes row-level security and
+  gives the runtime role back `DELETE` on history. It deletes no rows, and it
+  stops if someone added their own objects to the `phishguard_rls` schema.
+  Until you upgrade again, the database no longer enforces ownership.
+- `flask db downgrade 0001_analysis_history` refuses while accounts, owned
+  analyses or audit events exist.
+- `flask db downgrade base` refuses while `analyses` holds rows.
+
+Only after a verified backup, and only if the data should really be
+discarded, re-run with `ALLOW_DESTRUCTIVE_DOWNGRADE=1`.
 
 ## 2. Backups and restore
 
@@ -74,8 +100,10 @@ Backups contain analyzed messages, so treat them as personal data:
 Never put them in the repository; `backups/` and `*.dump` are git-ignored.
 
 ```bash
-# Logical backup (custom format: compressed, selective restore)
-pg_dump -h HOST -U phishguard_owner -d phishguard -Fc -f backups/phishguard-$(date +%F).dump
+# Logical backup (custom format: compressed, selective restore).
+# Row-level security applies to the owner role too: back up in its maintenance context.
+PGOPTIONS="-c phishguard.access=maintenance" \
+pg_dump -h HOST -U phishguard_owner -d phishguard --enable-row-security -Fc -f backups/phishguard-$(date +%F).dump
 
 # Inspect
 pg_restore --list backups/phishguard-YYYY-MM-DD.dump
@@ -89,6 +117,47 @@ Restore into a fresh database rather than over the live one. Verify, then
 point `DATABASE_URL` at it. Verified during development: dump, then restore
 into a new database, gave identical analysis, finding and indicator counts,
 migration revision and constraints.
+
+**Backups after migration `0003`.** All of this was verified on a migrated
+database, comparing a content fingerprint of every table:
+
+| Command | Result |
+|---|---|
+| `pg_dump` as the owner, without `PGOPTIONS` | Fails: `query would be affected by row-level security policy`. Nothing is written silently |
+| `pg_dump --enable-row-security` as the owner, **without** `PGOPTIONS` | **Dangerous.** Succeeds, but holds no analyses at all: the owner sees no rows outside its maintenance context |
+| `pg_dump --enable-row-security` as the owner, with `PGOPTIONS="-c phishguard.access=maintenance"` (above) | Complete. The restore matched the live database table by table |
+| `pg_dump` as a superuser (`docker compose exec postgres pg_dump -U postgres ...`) | Complete. Superusers bypass row-level security |
+| `pg_restore` as the owner into a new database | Complete, policies included. The archive switches row-level security on after loading the rows, so no `PGOPTIONS` is needed |
+
+A **data-only** restore into a database that already has the policies needs
+the same `PGOPTIONS` as the backup. After any restore, compare the row counts
+with the source, and run `flask db status`, which must show
+`row security: enforced`.
+
+**Backups after migration `0004`.** The owner's dump includes
+`phishguard_keys.identity_keys`, whose HMAC pads are equivalent to
+`DB_IDENTITY_KEY`: anyone with the backup could sign identities for the live
+database. Leave the key data out and re-install the key after a restore:
+
+```bash
+PGOPTIONS="-c phishguard.access=maintenance" \
+pg_dump -h HOST -U phishguard_owner -d phishguard --enable-row-security \
+        --exclude-table-data=phishguard_keys.identity_keys -Fc -f backups/phishguard-$(date +%F).dump
+# after pg_restore into the new database, as the owner, with the key in the environment:
+flask --app wsgi db identity-key install
+```
+
+`flask db status` must then also show `identity trust: enforced`. If a backup
+with the pads was ever exposed, rotate the key (IDENTITY_TRUST.md § 6).
+A superuser dump (`pg_dump -U postgres ...`) includes the pads too: give it
+the same `--exclude-table-data` flag.
+
+Verified during development on a migrated scratch database: the dump above
+held no key data (the same dump without the flag did); restored as the owner
+into a new database, every other table matched the source; `flask db status`
+showed `identity trust: key_not_installed` until `identity-key install`, then
+`enforced`. The functions, their owner and the runtime role's privileges came
+back unchanged.
 
 For production, use the managed service's point-in-time recovery, or
 continuous WAL archiving (pgBackRest or WAL-G). Keep `pg_dump` for portable
@@ -111,17 +180,32 @@ flask --app wsgi history purge --older-than-days 90 --yes    # deletes in batche
   resumed.
 - Findings and indicators are removed by `ON DELETE CASCADE`.
 - A structured `history_purged` log event records the count, cutoff and
-  retention period (never content).
+  retention period (never content), and so does a `history.purged` audit event.
+- The purge connects as the owner role (`MIGRATION_DATABASE_URL`), in the
+  owner-only maintenance context: since migration `0003` the runtime role
+  cannot delete history. Without `MIGRATION_DATABASE_URL` it refuses to run.
 - Schedule it with cron or a CI job if you adopt a fixed policy, and expire
   backups on the same schedule.
 
 **Erasing one record** (e.g. a data-subject request), as the owner role:
 
 ```sql
+BEGIN;
+SET LOCAL phishguard.access = 'maintenance';        -- without it, row-level security hides the row: DELETE 0
 DELETE FROM analyses WHERE id = '6f1c...'::uuid;   -- cascades to findings and indicators
+COMMIT;
 ```
 
 Then let backups age out, or re-take them.
+
+**Erasing a person's account and analyses:** see
+[ACCOUNT_OPERATIONS.md](ACCOUNT_OPERATIONS.md), section 8. Accounts cannot be
+deleted while they own analyses (`RESTRICT`), so nothing disappears by
+accident.
+
+**Sessions and one-time tokens** are not personal history, but they pile up.
+`flask auth cleanup` removes those that ended more than 30 days ago (dry run
+without `--yes`). Audit events are kept until you delete them.
 
 ## 4. Monitoring
 
@@ -166,12 +250,39 @@ still receive their results.
 
 ## 6. Security operations
 
-- **Least privilege** is verified against a live server. `phishguard_app`
-  can `SELECT`, `INSERT` and `DELETE`, and is denied `UPDATE`, `TRUNCATE`,
-  `DROP`, `ALTER`, `CREATE TABLE` and `CREATE EXTENSION`.
+- **Least privilege** is verified against a live server by the test suite.
+  The runtime role, `phishguard_app`, never gets `TRUNCATE`, `DROP`, `ALTER`,
+  `CREATE TABLE` or `CREATE EXTENSION`. On each table it gets only this:
+
+  | Tables | Privileges | Why |
+  |---|---|---|
+  | `analyses`, `url_findings`, `detection_indicators` | `SELECT`, `INSERT` only, and row-level security limits both to the caller's rows | Analyses are immutable; the retention purge deletes as the owner |
+  | `users` | `SELECT` on every column except `password_hash`; nothing else (since 0004) | Changes go through `phishguard_auth` |
+  | `user_sessions` | `SELECT` only (since 0004) | Sign-in reads sessions; changes go through `phishguard_auth` |
+  | `account_tokens` | `SELECT` only (since 0004) | Same; `auth cleanup` runs as the owner |
+  | `audit_events` | `SELECT`, `INSERT` only | Append-only trail |
+  | `system_settings` | `SELECT` only (since 0004) | Changes through `set_registration_open` |
+  | `alembic_version` | `SELECT` only | Readiness reads the applied revision |
+  | schema `phishguard_rls` | `USAGE`, and `EXECUTE` on its functions; nothing else | The policies' identity checks and organization-wide counts |
+  | schema `phishguard_auth` | `USAGE`, `EXECUTE` on the 20 account functions (each demands a signed capability) | The only way to change identity data |
+  | schema `phishguard_keys` | nothing | The identity key store |
+
+  Tables added later start with `SELECT` only for the runtime role.
+
+  Migrations `0002`, `0003` and `0004` apply these grants for
+  `DB_RUNTIME_ROLE`. If the role did not exist then, apply the
+  `RUNTIME_GRANTS` statements from those three files by hand, in order, once
+  it does.
+- **Row-level security and identity trust posture:** `flask db status` must
+  show `row security: enforced` and `identity trust: enforced`. In
+  production `/health/ready` fails otherwise. Never grant the runtime role
+  `BYPASSRLS`, membership of the owner role, ownership of a table, write
+  access to the identity tables, or `USAGE` on `phishguard_keys`.
+- **Identity key:** `DB_IDENTITY_KEY` is a secret like the database
+  passwords. Rotate it with `flask db identity-key install` (new ID), a
+  deploy, and `flask db identity-key retire OLD_ID`
+  ([IDENTITY_TRUST.md § 6](IDENTITY_TRUST.md#6-key-management)).
 - **Optional hardening:**
-  - Revoke the runtime role's write access to the migration bookkeeping table:
-    `REVOKE INSERT, DELETE ON alembic_version FROM phishguard_app;`
   - On a dedicated server, revoke `CONNECT` on the `postgres` maintenance
     database from `PUBLIC`.
 - **Rotating passwords:**

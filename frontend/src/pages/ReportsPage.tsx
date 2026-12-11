@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { accountsEnabled, useAuth } from '../app/auth'
 import { BarList } from '../components/charts/BarList'
 import { RiskDistributionBar } from '../components/charts/RiskDistributionBar'
 import { TimelineChart } from '../components/charts/TimelineChart'
@@ -14,6 +15,7 @@ import { ToggleGroup } from '../components/ui/ToggleGroup'
 import { useApiQuery } from '../hooks/useApiQuery'
 import { getStats } from '../services/api/endpoints'
 import type { StatsResponse, UrlClassification } from '../types/api'
+import type { StatsScope } from '../types/auth'
 import { formatNumber, formatPercent } from '../utils/format'
 import { formatTypeCounts } from '../utils/plural'
 
@@ -25,6 +27,11 @@ const RANGE_OPTIONS = [
 ] as const
 
 type RangeDays = (typeof RANGE_OPTIONS)[number]['value']
+
+const SCOPE_OPTIONS = [
+  { value: 'mine', label: 'My analyses' },
+  { value: 'all', label: 'Organization' },
+] as const
 
 const CLASSIFICATIONS: UrlClassification[] = ['PHISHING', 'SUSPICIOUS', 'UNKNOWN']
 
@@ -41,8 +48,13 @@ function exportReport(stats: StatsResponse) {
 }
 
 export function ReportsPage() {
+  const auth = useAuth()
   const [days, setDays] = useState<RangeDays>(30)
-  const stats = useApiQuery(`reports:${days}`, (signal) => getStats(days, signal))
+  const [requestedScope, setScope] = useState<StatsScope>('mine')
+  // Organization-wide counts need the analyst role; the server checks it too.
+  const canSeeAll = auth.can('stats:read_global')
+  const scope: StatsScope = canSeeAll ? requestedScope : 'mine'
+  const stats = useApiQuery(`reports:${days}:${scope}`, (signal) => getStats(days, signal, scope))
   const data = stats.data
 
   if (stats.error?.isFeatureDisabled) {
@@ -67,9 +79,16 @@ export function ReportsPage() {
       <PageHeader
         eyebrow="Monitor"
         title="Threat Reports"
-        description="Trends and recurring tactics across everything this backend has analyzed."
+        description={
+          !accountsEnabled(auth.status)
+            ? 'Trends and recurring tactics across everything this backend has analyzed.'
+            : scope === 'all'
+              ? 'Trends and recurring tactics across every account on this server. Counts only; no message content.'
+              : 'Trends and recurring tactics in your own analyses.'
+        }
         actions={
           <>
+            {canSeeAll && <ToggleGroup label="Report scope" options={SCOPE_OPTIONS} value={scope} onChange={setScope} />}
             <ToggleGroup label="Reporting window" options={RANGE_OPTIONS} value={days} onChange={setDays} />
             <Button icon="download" disabled={!data} onClick={() => data && exportReport(data)}>
               Export JSON

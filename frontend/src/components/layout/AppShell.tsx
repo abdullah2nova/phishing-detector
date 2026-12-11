@@ -3,7 +3,7 @@ import { Outlet, useLocation } from 'react-router-dom'
 import { Button } from '../ui/Button'
 import { ApiStatusIndicator } from './ApiStatusIndicator'
 import { Brand } from './Brand'
-import { NAV_ITEMS } from './navigation'
+import { pageTitle } from './navigation'
 import { Sidebar } from './Sidebar'
 
 export function AppShell() {
@@ -13,10 +13,8 @@ export function AppShell() {
 
   // Announce route changes: update the title and move focus to the content.
   useEffect(() => {
-    const item = NAV_ITEMS.find((nav) =>
-      nav.to === '/' ? location.pathname === '/' : location.pathname.startsWith(nav.to),
-    )
-    document.title = item ? `${item.label} · Phishing Guard` : 'Phishing Guard'
+    const title = pageTitle(location.pathname)
+    document.title = title ? `${title} · Phishing Guard` : 'Phishing Guard'
     mainRef.current?.focus({ preventScroll: true })
     window.scrollTo({ top: 0 })
   }, [location.pathname])

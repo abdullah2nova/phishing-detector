@@ -60,6 +60,13 @@ def _configure(**kwargs) -> None:
     )
 
 
+# The whole run -- every revision between start and target -- is one
+# transaction (PostgreSQL DDL is transactional). If any step fails, for
+# example a downgrade guard refusing to drop data, the database stays at
+# the revision it started from instead of stopping half-way.
+SINGLE_TRANSACTION = {"transaction_per_migration": False}
+
+
 def run_migrations_offline() -> None:
     """Emit SQL to stdout (``--sql``) for review by a DBA; nothing is executed."""
     _configure(url=_database_url(), literal_binds=True, dialect_opts={"paramstyle": "named"})
@@ -70,7 +77,7 @@ def run_migrations_offline() -> None:
 def run_migrations_online() -> None:
     connection = alembic_cfg.attributes.get("connection")
     if connection is not None:
-        _configure(connection=connection, transaction_per_migration=True)
+        _configure(connection=connection, **SINGLE_TRANSACTION)
         with context.begin_transaction():
             context.run_migrations()
         return
@@ -87,7 +94,7 @@ def run_migrations_online() -> None:
     )
     try:
         with engine.connect() as connection:
-            _configure(connection=connection, transaction_per_migration=True)
+            _configure(connection=connection, **SINGLE_TRANSACTION)
             with context.begin_transaction():
                 context.run_migrations()
     finally:

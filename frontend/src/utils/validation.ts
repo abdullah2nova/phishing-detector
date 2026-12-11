@@ -51,3 +51,36 @@ export function validateUrl(raw: string): ValidationResult {
   }
   return { ok: true, value }
 }
+
+/* ---------- Account forms ---------- */
+
+/** Matches the backend's MAX_EMAIL_LENGTH; the server normalizes and decides. */
+export const MAX_EMAIL_LENGTH = 254
+/** The backend refuses longer passwords (app/auth/passwords.py). */
+export const MAX_PASSWORD_LENGTH = 256
+
+export function checkEmail(raw: string): string | null {
+  const value = raw.trim()
+  if (!value) return 'Enter your email address.'
+  if (value.length > MAX_EMAIL_LENGTH || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return 'Enter a valid email address.'
+  return null
+}
+
+export interface NewPasswordErrors {
+  password?: string
+  confirmation?: string
+}
+
+/**
+ * Length and confirmation only. The server also refuses common, repetitive
+ * and email-derived passwords; its message is shown when it does.
+ */
+export function checkNewPassword(password: string, confirmation: string, minLength: number): NewPasswordErrors {
+  const errors: NewPasswordErrors = {}
+  // Count characters the way the server does (code points), not UTF-16 units.
+  const length = Array.from(password).length
+  if (length < minLength) errors.password = `Use at least ${minLength} characters.`
+  else if (length > MAX_PASSWORD_LENGTH) errors.password = `Use at most ${MAX_PASSWORD_LENGTH} characters.`
+  if (confirmation !== password) errors.confirmation = "The passwords don't match."
+  return errors
+}

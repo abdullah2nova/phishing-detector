@@ -65,6 +65,8 @@ export function isApiErrorBody(value: unknown): value is ApiErrorBody {
 
 const STATUS_FALLBACK_MESSAGES: Record<number, string> = {
   400: 'The request was rejected as invalid.',
+  401: 'Sign in to continue.',
+  403: "You don't have permission to do that.",
   404: 'This endpoint is not available on the server.',
   413: 'The submitted content is too large.',
   429: 'Too many requests. Please wait a moment and try again.',

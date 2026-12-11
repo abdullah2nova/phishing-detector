@@ -29,6 +29,12 @@ const PATHS = {
   sparkle: 'M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6',
   inbox: 'M3 13l3-8h12l3 8v6H3v-6zM3 13h5l1 2h6l1-2h5',
   download: 'M12 4v11M7 10l5 5 5-5M5 20h14',
+  users: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 4 6.5',
+  'log-out': 'M10 4H5v16h5M15 8l4 4-4 4M19 12H9',
+  key: 'M15 14a5 5 0 1 0-4.6-3L3 18.4V21h3v-2h2v-2h2l1.5-1.5A5 5 0 0 0 15 14zM16.5 7.5h.01',
+  mail: 'M3 6h18v12H3zM3 7l9 6 9-6',
+  'file-text': 'M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7',
+  monitor: 'M3 5h18v11H3zM8 20h8M12 16v4',
 } as const
 
 export type IconName = keyof typeof PATHS

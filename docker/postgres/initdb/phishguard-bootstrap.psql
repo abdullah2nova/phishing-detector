@@ -6,7 +6,7 @@
 --
 -- Required psql variables (never hardcode them here):
 --   owner_password  password for phishguard_owner (DDL / migrations)
---   app_password    password for phishguard_app   (runtime: SELECT, INSERT, DELETE)
+--   app_password    password for phishguard_app   (runtime: no DDL; see the grants below)
 --
 -- Example (portable or native install):
 --   psql -h 127.0.0.1 -U postgres -d postgres \
@@ -44,7 +44,9 @@ WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'phishguard_test')
 -- bootstrap superuser, so without this the REVOKE below would leave the
 -- owner role unable to create tables. The runtime role can read, insert and
 -- delete rows but cannot change the schema or update stored analyses
--- (records are immutable once written).
+-- (records are immutable once written). These are starting defaults only:
+-- migration 0003 narrows them (no DELETE on history, read-only for tables
+-- added later) and adds row-level security. See docs/ROW_LEVEL_SECURITY.md.
 
 \connect phishguard
 ALTER SCHEMA public OWNER TO phishguard_owner;

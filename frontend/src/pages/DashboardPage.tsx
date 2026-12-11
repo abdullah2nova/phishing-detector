@@ -1,4 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom'
+import { useAuth } from '../app/auth'
 import { usePreferences } from '../app/preferences'
 import { RiskDistributionBar } from '../components/charts/RiskDistributionBar'
 import { TimelineChart } from '../components/charts/TimelineChart'
@@ -22,6 +23,7 @@ const TIMELINE_DAYS = 14
 
 export function DashboardPage() {
   const { preferences } = usePreferences()
+  const { status } = useAuth()
   const navigate = useNavigate()
   const refreshIntervalMs = preferences.dashboardRefreshSec * 1000
 
@@ -234,7 +236,7 @@ export function DashboardPage() {
 
         {data && (
           <Notice>
-            Figures cover the {formatNumber(data.total_analyzed)} analyses in the backend's {data.storage.backend} store
+            Figures cover {status === 'signed-in' ? 'your' : 'the'} {formatNumber(data.total_analyzed)} analyses in the backend's {data.storage.backend} store
             {data.storage.max_items != null ? ` (most recent ${formatNumber(data.storage.max_items)} kept).` : '.'}
             {!data.storage.persistent && ' History is not persistent and resets when the API server restarts.'}
           </Notice>

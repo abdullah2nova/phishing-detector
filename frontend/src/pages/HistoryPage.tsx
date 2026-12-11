@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { accountsEnabled, useAuth } from '../app/auth'
 import { usePreferences } from '../app/preferences'
 import { HistoryDetail } from '../components/history/HistoryDetail'
 import { HistoryTable } from '../components/history/HistoryTable'
@@ -14,6 +15,7 @@ import { useApiQuery } from '../hooks/useApiQuery'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { getHistory } from '../services/api/endpoints'
 import { RISK_LEVELS, type RecordType, type RiskLevel } from '../types/api'
+import type { HistoryScope } from '../types/auth'
 import { formatNumber } from '../utils/format'
 import { plural } from '../utils/plural'
 import { RISK_META } from '../utils/risk'
@@ -24,6 +26,12 @@ const TYPE_OPTIONS = [
   { value: 'all', label: 'All' },
   { value: 'message', label: 'Messages' },
   { value: 'url', label: 'URL scans' },
+] as const
+
+const SCOPE_OPTIONS = [
+  { value: 'mine', label: 'Mine' },
+  { value: 'all', label: 'All users' },
+  { value: 'legacy', label: 'Unowned' },
 ] as const
 
 const MAX_SEARCH_LENGTH = 200
@@ -37,6 +45,10 @@ function parseLevels(value: string | null): RiskLevel[] {
   return RISK_LEVELS.filter((level) => requested.includes(level))
 }
 
+function parseScope(value: string | null): HistoryScope {
+  return value === 'all' || value === 'legacy' ? value : 'mine'
+}
+
 function parsePage(value: string | null): number {
   const page = Number.parseInt(value ?? '', 10)
   return Number.isFinite(page) && page > 0 ? page : 1
@@ -44,6 +56,7 @@ function parsePage(value: string | null): number {
 
 export function HistoryPage() {
   const { preferences } = usePreferences()
+  const auth = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
   const searchId = useId()
 
@@ -52,6 +65,9 @@ export function HistoryPage() {
   const page = parsePage(searchParams.get('page'))
   const selectedId = searchParams.get('id')
   const urlQuery = (searchParams.get('q') ?? '').slice(0, MAX_SEARCH_LENGTH)
+  // Wider views are for administrators; everyone else always gets their own records.
+  const canReadAll = auth.can('history:read_all')
+  const scope = canReadAll ? parseScope(searchParams.get('scope')) : 'mine'
 
   // The search box is local state for responsive typing; it is committed to the URL after a pause.
   const [searchInput, setSearchInput] = useState(urlQuery)
@@ -90,9 +106,9 @@ export function HistoryPage() {
 
   const pageSize = preferences.historyPageSize
   const offset = (page - 1) * pageSize
-  const queryKey = JSON.stringify({ type, levels, q: urlQuery, offset, pageSize })
+  const queryKey = JSON.stringify({ type, levels, q: urlQuery, offset, pageSize, scope })
   const history = useApiQuery(queryKey, (signal) =>
-    getHistory({ type: type === 'all' ? undefined : type, levels, q: urlQuery, limit: pageSize, offset }, signal),
+    getHistory({ type: type === 'all' ? undefined : type, levels, q: urlQuery, limit: pageSize, offset, scope }, signal),
   )
 
   const data = history.data
@@ -108,7 +124,10 @@ export function HistoryPage() {
 
   function clearFilters() {
     setSearchInput('')
-    setSearchParams(new URLSearchParams(selectedId ? { id: selectedId } : {}), { replace: true })
+    // The scope is a view, not a filter, so it survives "Clear filters".
+    const kept = new URLSearchParams(selectedId ? { id: selectedId } : {})
+    if (scope !== 'mine') kept.set('scope', scope)
+    setSearchParams(kept, { replace: true })
   }
 
   if (history.error?.isFeatureDisabled) {
@@ -185,6 +204,17 @@ export function HistoryPage() {
                 ))}
               </div>
             </div>
+            {canReadAll && (
+              <div className="field">
+                <span className="field__label">Records from</span>
+                <ToggleGroup
+                  label="Whose records"
+                  options={SCOPE_OPTIONS}
+                  value={scope}
+                  onChange={(value) => updateParams({ scope: value === 'mine' ? null : value, id: null })}
+                />
+              </div>
+            )}
             {filtersActive && (
               <Button variant="ghost" icon="x" onClick={clearFilters}>
                 Clear filters
@@ -277,10 +307,21 @@ export function HistoryPage() {
           </div>
         </div>
 
-        <Notice>
-          History is held in the backend's memory, capped at a fixed number of records, and cleared when the server
-          restarts. It contains the full text of analyzed messages.
-        </Notice>
+        {accountsEnabled(auth.status) ? (
+          <Notice>
+            {scope === 'mine'
+              ? 'Only your own analyses are listed. Other users cannot see them.'
+              : scope === 'all'
+                ? "You are viewing every user's analyses. This access is recorded in the audit log."
+                : 'You are viewing records created before accounts existed. They belong to no user, and this access is recorded in the audit log.'}{' '}
+            History contains the full text of analyzed messages.
+          </Notice>
+        ) : (
+          <Notice>
+            History is held in the backend's memory, capped at a fixed number of records, and cleared when the server
+            restarts. It contains the full text of analyzed messages.
+          </Notice>
+        )}
       </div>
     </>
   )

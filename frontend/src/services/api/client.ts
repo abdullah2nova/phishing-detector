@@ -23,13 +23,55 @@ export function resolveApiBaseUrl(raw: string | undefined): string {
 
 export const API_BASE_URL = resolveApiBaseUrl(import.meta.env.VITE_API_BASE_URL)
 
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+
 export interface RequestOptions {
-  method?: 'GET' | 'POST'
+  method?: HttpMethod
   body?: unknown
   query?: Record<string, string | number | undefined>
   signal?: AbortSignal
   timeoutMs?: number
+  /** Per-request override; normally the session transport decides. */
+  credentials?: RequestCredentials
 }
+
+/**
+ * How requests carry the sign-in session.
+ *
+ * In the local workspace the API is stateless, so cookies stay off. Once the
+ * server reports that sign-in is enabled, requests include the same-origin
+ * session cookie (HttpOnly: this code never sees it) and unsafe methods carry
+ * the CSRF token. That token lives in this module's memory only, never in
+ * localStorage; a page reload simply fetches a fresh one.
+ */
+interface SessionTransport {
+  credentials: RequestCredentials
+  csrfToken: string | null
+}
+
+const LOCAL_TRANSPORT: SessionTransport = { credentials: 'omit', csrfToken: null }
+let transport: SessionTransport = { ...LOCAL_TRANSPORT }
+
+export function configureSessionTransport(changes: Partial<SessionTransport>): void {
+  transport = { ...transport, ...changes }
+}
+
+export function resetSessionTransport(): void {
+  transport = { ...LOCAL_TRANSPORT }
+}
+
+/** Error codes that mean "your idea of the session is out of date". */
+export const SESSION_ERROR_CODES = ['AUTH_REQUIRED', 'CSRF_FAILED', 'FORBIDDEN'] as const
+type SessionErrorListener = (error: ApiError) => void
+const sessionErrorListeners = new Set<SessionErrorListener>()
+
+/** Subscribe to session-related API failures (expired session, stale CSRF token, lost permission). */
+export function onSessionError(listener: SessionErrorListener): () => void {
+  sessionErrorListeners.add(listener)
+  return () => sessionErrorListeners.delete(listener)
+}
+
+const UNSAFE_METHODS: ReadonlySet<HttpMethod> = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
 function buildUrl(path: string, query?: RequestOptions['query']): string {
   const params = new URLSearchParams()
@@ -51,11 +93,12 @@ function newRequestId(): string {
 /**
  * Perform one JSON request against the PhishGuard API.
  *
- * Every failure is converted to an ApiError. Requests never send cookies or
- * credentials: the API is stateless and does not need them.
+ * Every failure is converted to an ApiError. Cookies are sent only when the
+ * server runs with sign-in enabled (see SessionTransport above).
  */
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, query, signal, timeoutMs = DEFAULT_TIMEOUT_MS } = options
+  const credentials = options.credentials ?? transport.credentials
   const controller = new AbortController()
   let timedOut = false
   const timer = setTimeout(() => {
@@ -69,6 +112,9 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   const requestId = newRequestId()
   const headers: Record<string, string> = { Accept: 'application/json', 'X-Request-ID': requestId }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
+  if (transport.csrfToken && credentials !== 'omit' && UNSAFE_METHODS.has(method)) {
+    headers['X-CSRF-Token'] = transport.csrfToken
+  }
 
   let response: Response
   try {
@@ -77,7 +123,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: controller.signal,
-      credentials: 'omit',
+      credentials,
       cache: 'no-store',
       redirect: 'error',
     })
@@ -109,11 +155,15 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
   if (!response.ok) {
     if (isApiErrorBody(payload)) {
-      throw new ApiError('http', payload.error.message, {
+      const error = new ApiError('http', payload.error.message, {
         status: response.status,
         code: payload.error.code,
         requestId: payload.meta?.request_id ?? responseRequestId,
       })
+      if (credentials !== 'omit' && (SESSION_ERROR_CODES as readonly string[]).includes(error.code ?? '')) {
+        sessionErrorListeners.forEach((listener) => listener(error))
+      }
+      throw error
     }
     throw new ApiError('http', fallbackMessageForStatus(response.status), {
       status: response.status,

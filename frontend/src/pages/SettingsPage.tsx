@@ -1,7 +1,9 @@
 import { useEffect, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useApiStatus } from '../app/apiStatus'
+import { accountsEnabled, useAuth, type AuthStatus } from '../app/auth'
 import { PREFERENCE_OPTIONS, usePreferences } from '../app/preferences'
+import { AccessControlCard } from '../components/admin/AccessControlCard'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { Icon } from '../components/ui/Icon'
@@ -22,6 +24,14 @@ function storageLimit(storage: StatsResponse['storage']): string {
     return `kept ${formatNumber(storage.retention_days)} ${plural(storage.retention_days, 'day')} by retention policy`
   }
   return 'kept until an operator purges them'
+}
+
+const SIGN_IN_STATUS: Record<AuthStatus, string> = {
+  loading: 'Checking…',
+  local: 'Disabled — single local workspace',
+  'signed-in': 'Enabled — accounts with server-side sessions',
+  'signed-out': 'Enabled — accounts with server-side sessions',
+  unavailable: 'Unknown (API unreachable)',
 }
 
 const TIME_OPTIONS = [
@@ -54,6 +64,7 @@ function Setting({ label, description, children }: { label: string; description:
 export function SettingsPage() {
   const { preferences, updatePreferences, resetPreferences } = usePreferences()
   const apiStatus = useApiStatus()
+  const auth = useAuth()
   const location = useLocation()
   const historyProbe = useApiQuery('settings-history-probe', (signal) => getStats(1, signal))
 
@@ -151,6 +162,8 @@ export function SettingsPage() {
                 <dd>{apiStatus.lastCheckedAt ? <Timestamp iso={apiStatus.lastCheckedAt} /> : '—'}</dd>
                 <dt>API endpoint</dt>
                 <dd className="mono">{API_BASE_URL || 'Same origin (/api, proxied to Flask in development)'}</dd>
+                <dt>Sign-in</dt>
+                <dd>{SIGN_IN_STATUS[auth.status]}</dd>
                 <dt>History & stats</dt>
                 <dd>{historyStatus}</dd>
                 {historyProbe.data && (
@@ -166,6 +179,8 @@ export function SettingsPage() {
               </dl>
             </div>
           </section>
+
+          {auth.can('settings:manage') && <AccessControlCard />}
 
           <Card title="Security & privacy">
             <ul className="bullet-list">
@@ -187,6 +202,15 @@ export function SettingsPage() {
                 <Icon name="eye" size={14} />
                 <span>Submitted content is always displayed as plain text, never interpreted as HTML.</span>
               </li>
+              {accountsEnabled(auth.status) && (
+                <li>
+                  <Icon name="key" size={14} />
+                  <span>
+                    Your session is an HttpOnly cookie this app's scripts can't read. The CSRF token is kept in memory
+                    and never written to browser storage. Preferences on this page are the only thing stored locally.
+                  </span>
+                </li>
+              )}
               <li>
                 <Icon name="database" size={14} />
                 <span>
