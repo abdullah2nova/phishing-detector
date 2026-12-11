@@ -172,7 +172,7 @@ python -m pytest -v
   PostgreSQL tests connect as the owner, which row-level security also
   constrains but which could switch it off. Set both to test what production
   runs.
-- Without `TEST_DATABASE_URL`, the 236 PostgreSQL tests are skipped and
+- Without `TEST_DATABASE_URL`, the 237 PostgreSQL tests are skipped and
   everything else still runs.
 - `pytest` never reads `DATABASE_URL`: `tests/conftest.py` removes it, so tests
   cannot touch your application data.
