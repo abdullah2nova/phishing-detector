@@ -93,7 +93,9 @@ discarded, re-run with `ALLOW_DESTRUCTIVE_DOWNGRADE=1`.
 ## 2. Backups and restore
 
 Backups contain analyzed messages, so treat them as personal data:
-- Encrypt them at rest.
+- Encrypt them to a public key whose private half never sits with the
+  backups. [ENCRYPTION.md § 7](ENCRYPTION.md#7-backup-encryption--operator-responsibility-procedure-verified)
+  has the verified `pg_dump | gpg` pipeline and restore steps.
 - Restrict access to them.
 - Expire them on the same schedule as `HISTORY_RETENTION_DAYS`.
 
@@ -290,8 +292,10 @@ still receive their results.
      session with history disabled).
   2. Update the secret store or `.env`, then restart.
   3. Rotate the owner role on the same schedule.
-- **TLS:** production defaults to `sslmode=require`. Prefer `verify-full` with
-  the provider's CA bundle in the URL.
+- **TLS:** production defaults to `sslmode=require` and refuses modes that
+  allow plaintext. Prefer `verify-full` with the provider's CA bundle in the
+  URL. Check the result with `flask db status` (`transport:` line); see
+  [ENCRYPTION.md](ENCRYPTION.md).
 - **No secrets in logs:** URLs are never logged, driver errors carry no bound
   parameters, and log fields are allow-listed.
 

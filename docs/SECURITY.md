@@ -7,7 +7,8 @@ known to be missing.
 
 Related: [AUTHENTICATION.md](AUTHENTICATION.md) · [AUTHORIZATION.md](AUTHORIZATION.md) ·
 [ROW_LEVEL_SECURITY.md](ROW_LEVEL_SECURITY.md) · [IDENTITY_TRUST.md](IDENTITY_TRUST.md) ·
-[ACCOUNT_OPERATIONS.md](ACCOUNT_OPERATIONS.md) · [DATABASE.md](DATABASE.md).
+[ACCOUNT_OPERATIONS.md](ACCOUNT_OPERATIONS.md) · [DATABASE.md](DATABASE.md) ·
+[ENCRYPTION.md](ENCRYPTION.md).
 
 ## 1. What we protect
 
@@ -71,6 +72,8 @@ PostgreSQL, plus an outbound SMTP relay.
 | **Race conditions** | Unique email constraint. Atomic lockout `UPDATE`. `FOR UPDATE` on reset tokens and admin rows. Atomic verify `UPDATE … RETURNING`. Owner check inside the revoke `UPDATE` | `test_concurrency.py`: multi-threaded tests on real PostgreSQL for single-use reset links, lockout counting, administrators demoting or suspending each other, concurrent role changes, session revocation and duplicate registration. Each lock was removed once as a mutation check, and the matching test failed |
 | **Insider misuse** | Admin reads of other users' history are audited, and the database grants them only in a transaction that asks explicitly, while the account is an active admin. Analysts get counts only, even in the database. Retention purges are audited (`history.purged`). The audit log is append-only for the runtime role | Audit tests, privilege tests, `test_row_level_security.py` |
 | **Stolen database copy** | Argon2id password hashes. Session and reset tokens stored only as SHA-256 digests, so they can't be replayed. CSRF tokens can't be derived without `SECRET_KEY` | Schema CHECKs (`password_hash LIKE '$argon2id$%'`, digest length 32) |
+| **Eavesdropping and tampering in transit** | HTTPS at the proxy, HSTS on by default in production, `Secure` `__Host-` cookie. Production refuses database `sslmode` values that allow plaintext (`disable`, `allow`, `prefer`) in `DATABASE_URL` and `MIGRATION_DATABASE_URL`, and migrations apply `DB_SSLMODE` too. The negotiated database transport is logged at startup and shown by `flask db status`. SMTP requires STARTTLS or TLS. See [ENCRYPTION.md](ENCRYPTION.md) | `test_database_config.py::TestProductionTransportAndKeys`; TLS checks against a scratch server ([ENCRYPTION.md § 5.2](ENCRYPTION.md#52-application--postgresql)) |
+| **Weak or reused application secrets** | Production refuses a missing, placeholder, short or low-variety `SECRET_KEY`, or one equal to `DB_IDENTITY_KEY` | `test_database_config.py::TestProductionTransportAndKeys` |
 
 ### Least privilege in the database
 
@@ -114,7 +117,7 @@ Every API response carries `Content-Security-Policy`,
 `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
 `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`,
 `Cache-Control: no-store` (under `/api/`), an `X-Request-ID`, and HSTS when
-`HSTS_ENABLED=true`.
+`HSTS_ENABLED=true` (the default in production).
 
 The console's HTML is served by your static host or reverse proxy, not by
 Flask, so **configure headers there too** (see section 7).
@@ -156,6 +159,7 @@ Flask, so **configure headers there too** (see section 7).
 | R19 | **Database-level gaps in RLS** | The idle timeout is checked by the application only; constraint errors can reveal that an ID exists (only through arbitrary SQL); the identity tables rely on privileges, not RLS. (Claiming the workspace mode now needs a signature, since 0004) | See [ROW_LEVEL_SECURITY.md § 14](ROW_LEVEL_SECURITY.md#14-known-limitations) |
 | R20 | **`DB_IDENTITY_KEY` is the trust anchor** | Whoever holds it can sign any identity and any account change; the owner role can read its HMAC pads | Keep it in a secret store, only in the web workers' environment; rotate on suspicion (`flask db identity-key install`/`retire`); restrict the owner role |
 | R21 | **Identity metadata readable, audit events forgeable by the runtime role** | Sign-in reads accounts before anyone is known; the application appends audit events | Token digests cannot be turned into cookies or links. Ship `audit_events` to an external store if forged entries matter. A narrower definer role for the functions is a further step ([IDENTITY_TRUST.md § 9](IDENTITY_TRUST.md#9-residual-risks)) |
+| R22 | **Encryption at rest and of backups depends on the operator** | Community PostgreSQL has no built-in data-file encryption, and the application cannot see the storage. Analyzed content is not encrypted at the field level: it would break history search ([ENCRYPTION.md § 8](ENCRYPTION.md#8-application-level-field-encryption--assessed-not-implemented)) | Storage or volume encryption and public-key backup encryption, as in [ENCRYPTION.md](ENCRYPTION.md) §§ 6–7. Row-level security limits what live database credentials can read |
 
 The analysis engine itself is a heuristic screening tool. Its limitations are
 listed in the README.
@@ -165,9 +169,16 @@ listed in the README.
 - [ ] `APP_ENV=production`. Startup then enforces secure cookies, the Argon2
       floor, https links and no file mailer, and refuses anonymous history.
 - [ ] `SECRET_KEY`: at least 32 random bytes from a secret store
-      (`python -c "import secrets; print(secrets.token_urlsafe(48))"`).
-- [ ] TLS at the proxy, `HSTS_ENABLED=true`, and `TRUSTED_PROXY_COUNT` set
-      correctly.
+      (`python -c "import secrets; print(secrets.token_urlsafe(48))"`), and
+      different from `DB_IDENTITY_KEY`. Startup refuses placeholders, short
+      keys and a reused identity key.
+- [ ] TLS at the proxy, HSTS left on (the production default), and
+      `TRUSTED_PROXY_COUNT` set correctly.
+- [ ] Database TLS: `DB_SSLMODE=verify-full` with the server's CA
+      (`PGSSLROOTCERT` or `sslrootcert=`). `flask db status` shows
+      `transport: verified`. Production refuses `disable`, `allow` and `prefer`.
+- [ ] Storage encryption under PostgreSQL's data directory, WAL and replicas
+      ([ENCRYPTION.md § 6](ENCRYPTION.md#6-encryption-at-rest-database-files--operator-responsibility)).
 - [ ] Console and API on **one origin**. Serve `frontend/dist` with headers
       such as:
       `Content-Security-Policy: default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'`,
@@ -183,7 +194,9 @@ listed in the README.
       about 0.5 s per hash on your hardware.
 - [ ] Forward application logs and `audit_events` to monitoring. Alert on
       `auth.account_locked`, `csrf_token_rejected` and `access_policy_missing`.
-- [ ] Schedule `flask auth cleanup --yes` (weekly) and encrypted backups.
+- [ ] Schedule `flask auth cleanup --yes` (weekly) and backups encrypted to
+      a public key whose private half is kept away from the backups
+      ([ENCRYPTION.md § 7](ENCRYPTION.md#7-backup-encryption--operator-responsibility-procedure-verified)).
 - [ ] Keep `phishguard_app` as the runtime role, and run migrations and
       `flask history purge` only with the owner role (`MIGRATION_DATABASE_URL`),
       never from the web workers' environment.

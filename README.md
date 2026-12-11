@@ -268,7 +268,7 @@ python run.py
 - **No automatic deletion.** Retention is explicit: `flask --app wsgi history purge --older-than-days 90 --yes`. Without `--yes` it is a dry run. The purge deletes as the owner role (`MIGRATION_DATABASE_URL`), because the runtime role cannot delete history, and it is audited.
 - **Row-level security** (migration `0003`) limits every query on stored analyses to the rows the caller may see, checked against a live session and the account's current role. `flask db status` must show `row security: enforced`.
 - **Identity trust** (migration `0004`) makes the database check an HMAC signature on every identity before the policies use it, and routes every change to accounts, sessions, roles and settings through `SECURITY DEFINER` functions. The runtime role has no direct write on those tables and cannot read password hashes. It needs `DB_IDENTITY_KEY`, installed once with `flask db identity-key install`; `flask db status` must show `identity trust: enforced`. Without the key, the database refuses sign-in and workspace history (fails closed), and production refuses to start. It does not protect against someone who holds the key or the owner role: see [docs/IDENTITY_TRUST.md](docs/IDENTITY_TRUST.md).
-- **Production** requires `DATABASE_URL` whenever history is enabled, unless `HISTORY_BACKEND=memory` is set explicitly. TLS defaults to `sslmode=require`.
+- **Production** requires `DATABASE_URL` whenever history is enabled, unless `HISTORY_BACKEND=memory` is set explicitly. TLS defaults to `sslmode=require`; modes that allow plaintext (`disable`, `allow`, `prefer`) are refused, and `verify-full` is recommended ([docs/ENCRYPTION.md](docs/ENCRYPTION.md)).
 
 Details: [docs/DATABASE.md](docs/DATABASE.md) (architecture, schema, ER diagram, query plans) · [docs/DATABASE_SETUP.md](docs/DATABASE_SETUP.md) · [docs/DATABASE_OPERATIONS.md](docs/DATABASE_OPERATIONS.md) (migrations, backups, monitoring, recovery) · [docs/ROW_LEVEL_SECURITY.md](docs/ROW_LEVEL_SECURITY.md) (policies, privileges, trust boundary) · [docs/IDENTITY_TRUST.md](docs/IDENTITY_TRUST.md) (signed identity, account functions, key rotation).
 
@@ -295,7 +295,7 @@ flask --app wsgi users create-admin --email security-lead@example.com # prompts 
 - **Existing analyses stay unowned.** They are not handed to the first account that registers. Only administrators can see them.
 - **Email is optional.** Without a provider, registration signs people in directly, and administrators issue password reset links with `flask --app wsgi users reset-link EMAIL`.
 
-Details: [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) (sign-in, sessions, CSRF, email, API reference) · [docs/AUTHORIZATION.md](docs/AUTHORIZATION.md) (roles, permissions, data isolation) · [docs/SECURITY.md](docs/SECURITY.md) (threat model, controls, residual risks) · [docs/ACCOUNT_OPERATIONS.md](docs/ACCOUNT_OPERATIONS.md) (operator runbook).
+Details: [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) (sign-in, sessions, CSRF, email, API reference) · [docs/AUTHORIZATION.md](docs/AUTHORIZATION.md) (roles, permissions, data isolation) · [docs/SECURITY.md](docs/SECURITY.md) (threat model, controls, residual risks) · [docs/ENCRYPTION.md](docs/ENCRYPTION.md) (password hashing, TLS, at-rest and backup encryption, key management) · [docs/ACCOUNT_OPERATIONS.md](docs/ACCOUNT_OPERATIONS.md) (operator runbook).
 
 ### API Endpoints
 

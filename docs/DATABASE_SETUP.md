@@ -182,8 +182,11 @@ python -m pytest -v
 - [ ] Managed or self-hosted PostgreSQL 14+ with automated backups (see operations).
 - [ ] `DATABASE_URL` uses the **runtime** role; `MIGRATION_DATABASE_URL` is
       set only where migrations run (CI/CD job), never in the web process.
-- [ ] TLS: `DB_SSLMODE` defaults to `require` in production. Prefer
+- [ ] TLS: `DB_SSLMODE` defaults to `require` in production, and production
+      refuses `disable`, `allow` and `prefer` in either database URL. Prefer
       `?sslmode=verify-full&sslrootcert=...` in the URL; a URL value always wins.
+      Migrations apply `DB_SSLMODE` too. `flask db status` must show
+      `transport: verified` ([ENCRYPTION.md](ENCRYPTION.md) § 5.2).
 - [ ] Run `flask db upgrade` before starting the new release. Route traffic
       with `/health/ready`, and use `/health` for liveness.
 - [ ] Size the pool: `(DB_POOL_SIZE + DB_MAX_OVERFLOW) × processes` must
