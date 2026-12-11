@@ -346,6 +346,66 @@ comparison, cannot be detected by a functional test and were not attempted.
 Passing tests show the behaviour for the cases exercised. They are not a
 proof that no other path exists.
 
+### Measured cost
+
+**Setup**
+- **Machine:** Windows 10, Intel Core i7-4500U (2 cores, 4 threads), 7.9 GB
+  RAM. A laptop, not a server.
+- **Software:** PostgreSQL 17.12 and Python 3.14.2 on the same machine, over
+  loopback without TLS. Client and server compete for the same CPU.
+- **Two identical scratch databases:** one at `0003` (unsigned context), one
+  at `0004` (signed context).
+- **Data in each:** 10,000 analyses, 5,000 of them the benchmark user's; one
+  live session; `ANALYZE`d.
+- **Workload:** run through the application's own `Database` and
+  `PostgresHistoryStore`, as the real runtime role:
+  - "count": the owner-scoped history count;
+  - "page": a 20-row history page with its count.
+- **Latency:** 2,000 iterations per query, alternating between the two
+  databases in blocks.
+- **Throughput:** 10 s per thread count.
+- **Repeats:** the whole run twice. Both results are shown.
+
+| Query | 0003 p50 / p95 (ms) | 0004 p50 / p95 (ms) | Added (p50) |
+|---|---|---|---|
+| count, run 1 | 6.53 / 8.86 | 7.89 / 10.17 | +1.37 ms |
+| count, run 2 | 6.23 / 9.44 | 8.13 / 13.50 | +1.90 ms |
+| page, run 1 | 7.55 / 10.64 | 8.82 / 11.03 | +1.27 ms |
+| page, run 2 | 7.27 / 11.43 | 8.69 / 14.41 | +1.42 ms |
+
+| Threads | 0003 page tx/s (run 1 / run 2) | 0004 page tx/s (run 1 / run 2) | Change |
+|---|---|---|---|
+| 1 | 131.6 / 103.7 | 114.1 / 84.9 | −13 % / −18 % |
+| 4 | 259.5 / 184.8 | 221.6 / 212.8 | −15 % / +15 % (run 2's 0003 figure is an outlier) |
+| 8 | 261.9 / 242.1 | 213.8 / 203.1 | −18 % / −16 % |
+| 16 | 255.0 / 245.7 | 208.9 / 201.4 | −18 % / −18 % |
+
+No transaction failed. Both databases returned the same 5,000 rows.
+
+**Where the time goes.**
+- **One extra round trip per transaction.** Binding the signed assertion adds
+  one statement: count 2 → 3, page 3 → 4. About 0.27 ms on loopback, the same
+  as a `SELECT 1`.
+- **Signing in Python:** about 16 µs.
+- **Verifying in SQL:** about 78 µs per `signature_valid` call. That is
+  HMAC-SHA-256 written in SQL, because PostgreSQL has no HMAC without an
+  extension (§ 3). Counted with `track_functions`, a row-level-security query
+  verifies about 2.3 times.
+- **Plans:** `EXPLAIN ANALYZE` shows identical plans on both databases. The
+  identity functions run once per query as InitPlans, not once per row.
+- **The cost is per query, not per row.** It does not grow with table size.
+- **Not isolated:** the remainder of the roughly 1.3 ms, which is function-call
+  overhead in the RLS helpers.
+
+**In practice.**
+- About 1.3–1.9 ms is added to each history request on this hardware. That is
+  small next to the network, the analysis engine or the optional AI call.
+- At CPU saturation, throughput falls by roughly 16–18 %. Size the database
+  CPU with that margin.
+- A faster server or a C HMAC (for example the `pgcrypto` extension, if your
+  platform allows it) would reduce the SQL part. No security check was removed
+  or weakened to obtain these numbers.
+
 ## 9. Residual risks
 
 - **The key is the trust anchor.** Whoever has `DB_IDENTITY_KEY` (the
