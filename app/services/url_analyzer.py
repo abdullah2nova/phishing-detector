@@ -6,7 +6,7 @@ This module provides:
   - Brand impersonation and typosquatting detection
   - Suspicious encoding (punycode) detection
 
-All functions are pure (no side effects, no network calls, no Flask/framework 
+All functions are pure (no side effects, no network calls, no Flask/framework
 dependencies), making them easily testable and reusable in other contexts.
 
 Signals analyzed:
@@ -204,7 +204,7 @@ def detect_typosquatting(hostname: str) -> tuple[str, int] | None:
         >>> assert result is not None
         >>> assert result[0] == "amazon"
         >>> assert result[1] <= 2
-        
+
         >>> result = detect_typosquatting("amazon.com")
         >>> assert result is None  # Official domain, not a typosquat
 
@@ -254,22 +254,22 @@ def analyze_url(url: str) -> dict[str, object]:
     Signals Detected:
         1. IP Address Hostname (+30): Uses IP instead of domain
            - Example: http://192.168.1.1/login
-        
+
         2. Suspicious URL Length (+15): Very long URLs can hide true destination
            - Threshold: >100 characters
-        
+
         3. Excessive Hyphens (+15): Heavy hyphenation is a typosquatting indicator
            - Threshold: 3+ hyphens in hostname
-        
+
         4. Suspicious Keywords (+10-30): Terms like verify, login, secure, update
            - Found in URL path or domain
-        
+
         5. Punycode Encoding (+25): Internationalized domains can enable homograph attacks
            - Detected by "xn--" prefix in domain labels
-        
+
         6. Brand Impersonation (+35): Contains brand name but wrong official domain
            - Example: "paypal" in "paypal-secure.tk" (not paypal.com)
-        
+
         7. Typosquatting (+35): Domain within 2 edits of official brand domain
            - Uses Levenshtein distance against known brands
            - Example: "arnazon.com" vs "amazon.com"

@@ -12,10 +12,10 @@ is enough to trigger a warning, which is the correct default for security tools.
 AI Integration:
   The AI layer uses Claude Haiku 4.5 for fast, cheap semantic analysis. This is
   deliberately optional and degrades gracefully when no API key is configured.
-  
+
   To use: set ANTHROPIC_API_KEY environment variable before running. Without it,
   the `ai_finding` in results is simply `None` and all other layers still work.
-  
+
   To change models: only modify `_ai_analysis()` and `AI_MODEL` constant below.
   Routes and other services are unaffected.
 
@@ -65,11 +65,11 @@ Respond with ONLY a single JSON object, no other text, in exactly this shape:
 
 def ai_is_configured() -> bool:
     """Check if AI analysis is available (package installed + API key set).
-    
+
     Returns:
         True if both the anthropic package is installed and ANTHROPIC_API_KEY
         environment variable is set to a non-empty string. False otherwise.
-    
+
     Note:
         Even if this returns False, all other analysis layers still work.
         The AI layer is entirely optional.
@@ -97,7 +97,7 @@ def _ai_analysis(message: str, request_timeout: float | None = None) -> Optional
         - Fast response time (50-100ms typical)
         - Cheap cost (~$1 per million input tokens)
         - Perfect for per-message screening
-        
+
         For deeper reasoning on ambiguous cases, swap AI_MODEL to
         "claude-sonnet-5" (larger model, higher cost and latency).
 
@@ -266,7 +266,7 @@ def classify_message(message: str, request_timeout: float | None = None) -> Anal
 
     Scoring Logic:
         The overall score is: max(keyword_score, url_score, pattern_score, ai_score)
-        
+
         This "worst-case" approach ensures:
         - A message with no keyword matches but a phishing URL is still flagged
         - A URL with no red flags but heavy urgency language is still flagged

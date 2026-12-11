@@ -142,24 +142,24 @@ BEHAVIOR_PATTERN_TERMS: dict[str, tuple[str, ...]] = {
 
 def analyze_message(message: str) -> tuple[int, list[str]]:
     """Return the weighted keyword score and warning words found.
-    
+
     This function performs keyword-based threat detection by matching dangerous
     terms in the message against a pre-defined dictionary with severity weights.
-    
+
     Args:
         message: The text to analyze for phishing keywords.
-    
+
     Returns:
         A tuple of (total_score, matched_keywords) where:
           - total_score: Sum of severity weights for all matched keywords (0-100+)
           - matched_keywords: List of keywords found in the message
-    
+
     Example:
         >>> score, keywords = analyze_message("Please verify your password")
         >>> assert "password" in keywords
         >>> assert "verify" in keywords
         >>> assert score >= 35  # password (20) + verify (15)
-    
+
     Note:
         - Matches are case-insensitive and respect word boundaries
         - Keywords are only matched as whole words, not as substrings
@@ -185,34 +185,34 @@ def _find_signal_terms(message: str, terms: tuple[str, ...]) -> list[str]:
 
 def analyze_behavior_patterns(message: str) -> dict[str, object]:
     """Categorize message keywords into social-engineering behavior patterns.
-    
+
     Groups detected keywords into five semantic categories that represent common
     social-engineering tactics. This provides better explainability than raw
     keyword lists by showing the attacker's strategy.
-    
+
     Args:
         message: The text to analyze for behavioral patterns.
-    
+
     Returns:
         A dictionary containing:
           - "score": 0-100, based on number of active patterns (20 per pattern)
           - "level": Risk level mapped from score (LOW/MEDIUM/HIGH)
           - "signals": Dict mapping category name to detected terms in that category
           - "explanation": Human-readable summary of detected tactics
-    
+
     Categories Detected:
         - Urgency tactics: Forces quick decision-making ("act now", "expires", etc.)
         - Fear tactics: Invokes threats ("suspended", "fraud", "legal action", etc.)
         - Credential requests: Asks for auth info ("password", "one-time code", etc.)
         - Financial requests: References money ("wire", "gift card", "payment", etc.)
         - Social engineering: Directs reader to action ("click", "reply", "download", etc.)
-    
+
     Example:
         >>> result = analyze_behavior_patterns("URGENT: verify your password now!")
         >>> assert result["level"] in ("LOW", "MEDIUM", "HIGH")
         >>> assert "Urgency tactics" in result["signals"]
         >>> assert "Credential requests" in result["signals"]
-    
+
     Note:
         - Score is calculated as min(active_patterns * 20, 100)
         - At least one active pattern is required to show non-zero score

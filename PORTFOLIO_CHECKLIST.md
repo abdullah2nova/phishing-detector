@@ -101,13 +101,13 @@ Use this checklist when showcasing PhishGuard as a portfolio project.
 ## For an Interview
 
 1. **Start with the Problem**
-   "Phishing attacks continue to be a leading cause of credential theft. 
-    I built an explainable detection system that combines multiple analysis 
+   "Phishing attacks continue to be a leading cause of credential theft.
+    I built an explainable detection system that combines multiple analysis
     layers to flag suspicious messages with clear reasoning."
 
 2. **Explain the Architecture**
-   "The system uses layered analysis - keyword scoring, URL analysis, 
-    behavioral pattern recognition, and optional AI. Each layer is 
+   "The system uses layered analysis - keyword scoring, URL analysis,
+    behavioral pattern recognition, and optional AI. Each layer is
     independently tested and can be modified without affecting others."
 
 3. **Demonstrate Understanding of Trade-offs**
@@ -116,11 +116,11 @@ Use this checklist when showcasing PhishGuard as a portfolio project.
     - No need for training data
     - Easier to audit and modify
     - Faster inference
-    
+
     The optional Claude integration shows I can add ML when it makes sense."
 
 4. **Show Test Coverage**
-   "I wrote 49 tests covering normal cases, edge cases, and integration 
+   "I wrote 49 tests covering normal cases, edge cases, and integration
     scenarios. All pass. Tests document expected behavior and catch regressions."
 
 5. **Walk Through Code**
@@ -135,8 +135,8 @@ Use this checklist when showcasing PhishGuard as a portfolio project.
     - Sophisticated social engineering
     - Context-dependent phishing
     - Novel attack techniques
-    
-    Production use should combine with user education and email 
+
+    Production use should combine with user education and email
     authentication (SPF, DKIM, DMARC)."
 
 7. **Talk About Future Work**
@@ -151,10 +151,10 @@ Use this checklist when showcasing PhishGuard as a portfolio project.
 1. **Update Your GitHub README** to include:
    ```markdown
    ## PhishGuard: Explainable Phishing Detection
-   
-   A production-oriented Flask backend for phishing detection using 
+
+   A production-oriented Flask backend for phishing detection using
    layered heuristics and optional AI analysis.
-   
+
    **What I learned:**
    - Clean architecture principles (separation of concerns)
    - Test-driven development (49 tests)
@@ -224,7 +224,7 @@ A: "Explainability is critical in security. Rule-based allows:
     - No need for labeled training data
     - Faster deployment and inference
     - Easier to debug and modify
-    
+
     I included optional Claude integration to show I understand when ML adds value."
 
 Q: "How would you scale this?"
@@ -236,19 +236,19 @@ A: "Current design is built for it:
     - Ready for containerization (Docker)"
 
 Q: "What's the most challenging part?"
-A: "Balancing false positives and false negatives. Too strict and 
-    legitimate emails get flagged (user frustration). Too lenient and 
-    phishing slips through. I weighted signals based on research but 
+A: "Balancing false positives and false negatives. Too strict and
+    legitimate emails get flagged (user frustration). Too lenient and
+    phishing slips through. I weighted signals based on research but
     acknowledged this needs tuning per use case."
 
 Q: "How do you validate accuracy?"
-A: "I test against known phishing patterns and legitimate emails. 
-    Unit tests verify each signal works correctly. Integration tests 
-    verify layers combine properly. In production, you'd measure with 
+A: "I test against known phishing patterns and legitimate emails.
+    Unit tests verify each signal works correctly. Integration tests
+    verify layers combine properly. In production, you'd measure with
     real analysts labeling messages."
 
 Q: "Why Flask?"
-A: "Lightweight, well-documented, perfect for this project scope. 
+A: "Lightweight, well-documented, perfect for this project scope.
     For production at scale, could migrate to FastAPI or async frameworks."
 
 Q: "What would you do differently?"
@@ -257,7 +257,7 @@ A: "In hindsight:
     - Add metrics/monitoring from the start
     - Consider async handling for AI calls
     - Build admin dashboard earlier for testing
-    
+
     But overall, I'm happy with the architecture."
 
 # ============================================================================

@@ -104,14 +104,14 @@ Modify the relevant `analyze_*` function:
 ```python
 def analyze_url(url: str) -> dict[str, object]:
     # ... existing code ...
-    
+
     # Add new signal
     brand_typo = detect_brand_misspellings(url)
     if brand_typo:
         brand, confidence = brand_typo
         score += int(30 * (confidence / 100))
         reasons.append(f"May be misspelling {brand} ({confidence}% confidence).")
-    
+
     # ... rest of code ...
 ```
 
@@ -125,10 +125,10 @@ class TestBrandMisspellings(unittest.TestCase):
         result = detect_brand_misspellings("ammazon.com")
         self.assertIsNotNone(result)
         self.assertEqual(result[0], "amazon")
-    
+
     def test_ignores_official_spelling(self) -> None:
         self.assertIsNone(detect_brand_misspellings("amazon.com"))
-    
+
     def test_returns_confidence_score(self) -> None:
         result = detect_brand_misspellings("ammazon.com")
         brand, confidence = result
@@ -159,7 +159,7 @@ Create `app/services/sender_checker.py`:
 
 def check_sender_reputation(email_address: str) -> dict[str, object]:
     """Check if a sender address looks suspicious.
-    
+
     Returns:
         {
             "score": 0-100,
@@ -169,12 +169,12 @@ def check_sender_reputation(email_address: str) -> dict[str, object]:
     """
     score = 0
     signals = []
-    
+
     # Check for common impersonation patterns
     if "@" not in email_address:
         score += 50
         signals.append("Invalid email format")
-    
+
     return {"score": score, "level": risk_level(score), "signals": signals}
 ```
 
@@ -183,12 +183,12 @@ def check_sender_reputation(email_address: str) -> dict[str, object]:
 ```python
 def classify_message(message: str) -> AnalysisResult:
     # ... existing layers ...
-    
+
     sender_finding = check_sender_reputation(extracted_sender_email)
     sender_score = sender_finding["score"]
-    
+
     overall_score = max(keyword_score, url_score, pattern_score, ai_score, sender_score)
-    
+
     # Add sender_finding to AnalysisResult
     # ... rest of code ...
 ```
@@ -468,17 +468,17 @@ All modules and functions should have comprehensive docstrings:
 ```python
 def analyze_url(url: str) -> dict[str, object]:
     """Score a single URL based on explainable phishing signals.
-    
+
     Args:
         url: The URL to analyze (with or without scheme).
-    
+
     Returns:
         A dictionary with keys: url, hostname, score, level, reasons.
-    
+
     Example:
         >>> result = analyze_url("http://192.168.1.1/login")
         >>> assert result["level"] in ("LOW", "MEDIUM", "HIGH")
-    
+
     Note:
         - Score is capped at 100
         - Hostname is normalized to lowercase
