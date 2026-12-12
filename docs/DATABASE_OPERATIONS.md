@@ -127,6 +127,11 @@ discarded, re-run with `ALLOW_DESTRUCTIVE_DOWNGRADE=1`.
 
 ## 2. Backups and restore
 
+**Use the scripts in `scripts/backup/`** (encrypted, checksummed, verified,
+with a restore check into a separate database): see
+[DISASTER_RECOVERY.md](DISASTER_RECOVERY.md). The notes below explain what
+they do underneath and how to run `pg_dump` by hand.
+
 Backups contain analyzed messages, so treat them as personal data:
 - Encrypt them to a public key whose private half never sits with the
   backups. [ENCRYPTION.md § 7](ENCRYPTION.md#7-backup-encryption--operator-responsibility-procedure-verified)

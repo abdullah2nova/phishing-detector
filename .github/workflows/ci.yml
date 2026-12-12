@@ -108,6 +108,29 @@ jobs:
           .venv/bin/python .github/scripts/annotate.py junit "$RUNNER_TEMP/pytest.xml" || status=1
           exit "$status"
 
+      - name: Backup and restore rehearsal (scripts/backup, throwaway keys, this run's database only)
+        run: |
+          pg_bin=/usr/lib/postgresql/17/bin
+          if [ ! -x "$pg_bin/pg_dump" ]; then
+            # PostgreSQL 17 client tools from the PostgreSQL project's apt repository.
+            sudo apt-get install -y --no-install-recommends postgresql-client-17 >/dev/null 2>&1 || {
+              sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+              sudo apt-get install -y --no-install-recommends postgresql-client-17 >/dev/null
+            }
+          fi
+          "$pg_bin/pg_dump" --version
+          umask 077
+          . "$RUNNER_TEMP/postgres.env"
+          pgpass="$RUNNER_TEMP/pgpass"
+          printf '127.0.0.1:5432:*:%s:%s\n' postgres "$POSTGRES_PASSWORD" phishguard_owner "$PHISHGUARD_OWNER_PASSWORD" \
+            phishguard_app "$PHISHGUARD_APP_PASSWORD" > "$pgpass"
+          PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres PGDATABASE=postgres PGPASSFILE="$pgpass" PG_BIN="$pg_bin" \
+            PYTHON=.venv/bin/python REHEARSAL_DISPOSABLE_SERVER=yes bash scripts/backup/rehearsal.sh 2>&1 \
+            | grep -v '"request_completed"' | tee "$RUNNER_TEMP/rehearsal.log"
+          grep -q '^Rehearsal passed.' "$RUNNER_TEMP/rehearsal.log"
+          grep -E '^(backup|restore) [AB].* took' "$RUNNER_TEMP/rehearsal.log" | sed 's/^/::notice title=backup rehearsal::/'
+          rm -f "$pgpass"
+
       - name: Known vulnerabilities in the runtime lock (pip-audit)
         run: |
           python -m venv "$RUNNER_TEMP/audit"
