@@ -24,7 +24,23 @@ BRAND_DOMAINS: dict[str, tuple[str, ...]] = {
     "dhl": ("dhl.com",),
     "linkedin": ("linkedin.com",),
     "instagram": ("instagram.com",),
+    # Saudi Arabia and the Gulf: brands commonly impersonated in local
+    # delivery, banking and government-service scams.
+    "absher": ("absher.sa",),
+    "aramex": ("aramex.com",),
+    "smsa": ("smsaexpress.com",),
+    "stc": ("stc.com.sa",),
+    "alrajhibank": ("alrajhibank.com.sa",),
+    "emiratesnbd": ("emiratesnbd.com",),
 }
+
+# Second-level public suffixes under which the registrable domain has three
+# labels. A small, reviewed subset, not the Public Suffix List.
+MULTI_PART_SUFFIXES = frozenset((
+    "com.sa", "net.sa", "org.sa", "gov.sa", "edu.sa", "med.sa",
+    "co.ae", "gov.ae", "com.kw", "gov.kw", "com.qa", "gov.qa", "com.bh", "gov.bh", "com.om", "gov.om",
+    "com.eg", "gov.eg", "co.uk", "org.uk", "gov.uk", "ac.uk", "com.au",
+))
 
 
 def is_official_brand_domain(hostname: str, official_domains: tuple[str, ...]) -> bool:
@@ -33,10 +49,16 @@ def is_official_brand_domain(hostname: str, official_domains: tuple[str, ...]) -
 
 
 def registrable_domain(hostname: str) -> str:
-    """Return a best-effort last-two-label domain without a public-suffix DB."""
+    """Return a best-effort registrable domain without a public-suffix DB.
+
+    The last two labels, or three under a known second-level suffix
+    ("stc.com.sa", not "com.sa").
+    """
     labels = hostname.split(".")
     if len(labels) < 2:
         return hostname
+    if len(labels) >= 3 and ".".join(labels[-2:]) in MULTI_PART_SUFFIXES:
+        return ".".join(labels[-3:])
     return ".".join(labels[-2:])
 
 

@@ -96,7 +96,7 @@ class UrlFinding:
     features: dict[str, object] = field(default_factory=dict)
     explanation: str = ""
     recommendation: str = ""
-    analysis_version: str = "url-rules-v2"
+    analysis_version: str = "url-rules-v3"
 
     def to_dict(self) -> dict:
         return {

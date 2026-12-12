@@ -17,7 +17,7 @@ from app.models.analysis_result import ThreatSignal, UrlFinding
 from app.services.brand_intelligence import detect_brand_impersonation, detect_typosquatting
 from app.utils.scoring import risk_level
 
-ANALYSIS_VERSION = "url-rules-v2"
+ANALYSIS_VERSION = "url-rules-v3"
 
 # Centralized local-rule weights. They represent deterministic evidence
 # strength, not probabilities or external reputation scores.

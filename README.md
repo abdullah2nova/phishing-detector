@@ -398,7 +398,7 @@ Analyze a single URL **offline**. The server never requests, resolves, or follow
   "explanation": "Multiple phishing indicators were detected: …",
   "recommendation": "Do not open the link or enter credentials. Verify the organization through a trusted channel.",
   "reasons": ["…legacy human-readable reasons…"],
-  "analysis_version": "url-rules-v2"
+  "analysis_version": "url-rules-v3"
 }
 ```
 
@@ -667,7 +667,8 @@ Recommendations:
 - **English and Arabic lexicons only**: The message rules cover English, Modern Standard Arabic, Gulf dialect and common Arabizi spellings with hand-written lexicons. Other dialects and languages are analysed only through those terms, and Arabic morphology is approximated (attached prefixes and suffixes, ta-marbuta forms), not fully parsed.
 - **No ML training**: Uses hand-crafted rules, not statistical models. Will miss novel attack techniques.
 - **Limited TLD knowledge**: Bare domain detection recognizes ~40 common TLDs, not the complete public suffix list (use `tldextract` in production).
-- **Simple domain extraction**: Last-two-labels heuristic; doesn't handle multi-part suffixes like `.co.uk`.
+- **Simple domain extraction**: Last two labels, or three under a short reviewed list of second-level suffixes (`.com.sa`, `.gov.sa`, `.co.uk`, Gulf `com.*`/`gov.*`); not the Public Suffix List.
+- **Small brand list**: Impersonation and typosquatting checks know only the brands in `app/services/brand_intelligence.py` (global brands plus Absher, Aramex, SMSA, STC, Al Rajhi Bank and Emirates NBD).
 - **No sender verification**: Cannot verify DKIM, SPF, DMARC, or other authentication.
 - **Cannot defeat all tricks**: Won't catch encoded payloads, image-based content, or sophisticated social engineering.
 

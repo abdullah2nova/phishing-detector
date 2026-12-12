@@ -36,7 +36,16 @@ from urllib.parse import urlparse
 
 from app.utils.scoring import risk_level
 
-URL_PATTERN = re.compile(r"(?i)\b(?:https?://|www\.)[^\s<>()]+")
+# A URL may follow Arabic text with no space ("اضغطhttps://..."), so only a
+# non-Arabic word character before it blocks a match. The host may hold
+# Arabic letters (internationalized domains); the path stops at Arabic text
+# and punctuation, which in messages is the sentence continuing ("/loginللتحديث").
+_ARABIC_PUNCTUATION = "\u060c\u061b\u061f\u06d4\u00ab\u00bb"  # Arabic comma, semicolon, question mark, full stop; guillemets
+URL_PATTERN = re.compile(
+    r"(?i)(?<![^\W\u0600-\u06ff])(?:https?://|www\.)"
+    rf"[^\s<>()/?#{_ARABIC_PUNCTUATION}]+"
+    rf"(?:[/?#][^\s<>()\u0600-\u06ff{_ARABIC_PUNCTUATION}]*)?"
+)
 
 # Bare domains with no scheme/www prefix (e.g. "paypal-verify.tk") are common
 # in real phishing text and would otherwise be missed entirely. Limitation:
@@ -126,7 +135,7 @@ def extract_urls(message: str) -> list[str]:
     seen: set[str] = set()
 
     def _add(text: str) -> None:
-        cleaned_url = text.rstrip(".,!?;:)]}'\"")
+        cleaned_url = text.rstrip(".,!?;:)]}'\"" + _ARABIC_PUNCTUATION)
         if cleaned_url and cleaned_url not in seen:
             seen.add(cleaned_url)
             urls.append(cleaned_url)
@@ -150,7 +159,15 @@ def extract_urls(message: str) -> list[str]:
 
 
 def _is_word_char(message: str, index: int) -> bool:
-    return 0 <= index < len(message) and (message[index].isalnum() or message[index] == "_")
+    """A character that joins a bare domain to the word around it.
+
+    Arabic letters do not: a Latin domain glued to Arabic text
+    ("ادخلabsher-update.com") is still a separate token.
+    """
+    if not 0 <= index < len(message):
+        return False
+    character = message[index]
+    return (character.isalnum() or character == "_") and not "\u0600" <= character <= "\u06ff"
 
 
 def _bare_domain_spans(message: str) -> list[tuple[int, int]]:
