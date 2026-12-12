@@ -57,8 +57,13 @@ def ai_budget_decision() -> AiDecision:
         identity=analysis_identity(),
         request_id=request_id,
     )
-    if not decision.allowed and decision.reason != "unavailable":
-        current_app.logger.warning("ai_budget_exhausted", extra={"request_id": request_id, "reason": decision.reason})
+    if not decision.allowed:
+        from app.observability import record_ai_skipped
+
+        record_ai_skipped(decision.reason or "unknown")
+        if decision.reason != "unavailable":
+            current_app.logger.warning("ai_budget_exhausted", extra={"request_id": request_id,
+                                                                     "reason": decision.reason})
     return decision
 
 

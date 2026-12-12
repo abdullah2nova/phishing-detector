@@ -361,6 +361,9 @@ def save_to_history(result: HistoryRecord, *, owner_id: uuid.UUID | None) -> Non
     try:
         get_history_store().add(result, processing_time_ms=processing_time_ms, owner_id=owner_id)
     except StorageUnavailableError as exc:
+        from app.observability import record_history_failure
+
+        record_history_failure()
         cause = exc.__cause__
         current_app.logger.warning("history_store_failed", extra={
             "request_id": getattr(g, "request_id", None),
@@ -370,6 +373,9 @@ def save_to_history(result: HistoryRecord, *, owner_id: uuid.UUID | None) -> Non
     except Exception as exc:  # noqa: BLE001 -- a storage bug must not fail the analysis
         if current_app.testing:
             raise  # surface programming errors in the test suite
+        from app.observability import record_history_failure
+
+        record_history_failure()
         # Type only: exception text could echo stored content.
         current_app.logger.error("history_store_failed", extra={
             "request_id": getattr(g, "request_id", None),

@@ -81,3 +81,24 @@ worker_tmp_dir = "/dev/shm" if os.path.isdir("/dev/shm") else None
 control_socket_disable = True
 
 proc_name = "phishguard-api"
+
+
+# Prometheus multi-process metrics (app/observability.py): with
+# PROMETHEUS_MULTIPROC_DIR set, each worker writes its samples there and a
+# scrape merges them. Stale files from a previous run would be merged too, so
+# the directory starts empty, and a dead worker's live gauges are retired.
+def on_starting(server) -> None:  # noqa: ANN001 -- Gunicorn server hook
+    directory = os.environ.get("PROMETHEUS_MULTIPROC_DIR", "").strip()
+    if not directory:
+        return
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    for name in os.listdir(directory):
+        if name.endswith(".db"):
+            os.remove(os.path.join(directory, name))
+
+
+def child_exit(server, worker) -> None:  # noqa: ANN001 -- Gunicorn server hook
+    if os.environ.get("PROMETHEUS_MULTIPROC_DIR", "").strip():
+        from prometheus_client import multiprocess
+
+        multiprocess.mark_process_dead(worker.pid)

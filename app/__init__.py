@@ -83,6 +83,7 @@ def create_app(config_object: str | object | None = None) -> Flask:
     _trust_proxy_headers(app)
     _register_blueprints(app)
     _register_error_handlers(app)
+    _init_metrics(app)
     _register_cli(app)
 
     return app
@@ -137,6 +138,12 @@ def _register_blueprints(app: Flask) -> None:
         app.register_blueprint(admin_bp)
 
 
+def _init_metrics(app: Flask) -> None:
+    from app.observability import init_metrics
+
+    init_metrics(app)
+
+
 def _register_cli(app: Flask) -> None:
     from app.auth.cli import auth_cli, users_cli
     from app.db.cli import db_cli, history_cli
@@ -187,6 +194,9 @@ def _register_error_handlers(app: Flask) -> None:
         # The JSON formatter never prints tracebacks or exception messages: they
         # can quote request data. The type and the innermost frame are enough
         # to find the bug; the client only ever sees the generic message.
+        from app.observability import record_unhandled_exception
+
+        record_unhandled_exception()
         app.logger.error("unhandled_exception", extra={
             "request_id": getattr(g, "request_id", None),
             "error_type": type(err).__name__,

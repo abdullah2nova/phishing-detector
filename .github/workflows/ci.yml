@@ -171,7 +171,7 @@ jobs:
           umask 077
           gen() { python3 -c "import secrets; print(secrets.token_urlsafe($1))"; }
           for spec in POSTGRES_PASSWORD:32 PHISHGUARD_OWNER_PASSWORD:32 PHISHGUARD_APP_PASSWORD:32 \
-                      SECRET_KEY:48 DB_IDENTITY_KEY:32; do
+                      SECRET_KEY:48 DB_IDENTITY_KEY:32 METRICS_TOKEN:32; do
             value="$(gen "${spec#*:}")"
             echo "::add-mask::$value"
             printf '%s=%s\n' "${spec%%:*}" "$value" >> .env.production

@@ -16,6 +16,7 @@ from __future__ import annotations
 from flask import Blueprint, current_app, g, jsonify
 
 from app.auth.policy import public_endpoint
+from app.observability import record_readiness
 
 health_bp = Blueprint("health", __name__)
 
@@ -39,6 +40,7 @@ def readiness_route():
     database = current_app.extensions.get("database")
     if database is None:
         # In-memory history has no external dependency.
+        record_readiness(True)
         return jsonify({"status": "ready", "checks": {"database": "not_configured"}}), 200
 
     from app.db.schema import schema_state
@@ -50,6 +52,7 @@ def readiness_route():
             "request_id": getattr(g, "request_id", None),
             "error_type": type(exc).__name__,
         })
+        record_readiness(False)
         return jsonify({"status": "not_ready", "checks": {"database": "unavailable"}}), 503
 
     checks = {"database": "ok", "schema": state}
@@ -72,4 +75,5 @@ def readiness_route():
             })
             checks["identity_trust"] = "unknown"
         ready = ready and checks["row_security"] == "enforced" and checks["identity_trust"] == "enforced"
+    record_readiness(ready)
     return jsonify({"status": "ready" if ready else "not_ready", "checks": checks}), 200 if ready else 503

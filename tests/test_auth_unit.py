@@ -282,6 +282,9 @@ class TestEndpointPolicies(unittest.TestCase):
         "auth.reset_password_route",
         "auth.verify_email_route",
         "auth.resend_verification_route",
+        # No session, but its own bearer token (METRICS_TOKEN), and 404 without one:
+        # tests/test_observability.py.
+        "metrics.metrics_route",
     }
 
     @classmethod

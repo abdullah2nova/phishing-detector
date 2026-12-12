@@ -103,6 +103,32 @@ counters="$(dc exec -T postgres psql -U postgres -d phishguard -Atc 'select coun
 [ "$counters" -ge 2 ] || fail "expected shared counters for the analysis (IP and account), found $counters"
 echo "ok: $counters shared counters, database backend, fail closed"
 
+step "Metrics: private to the API, token required, summed over workers"
+expect "/metrics through the proxy is not the exporter" "$(status_of "$work/proxied-metrics" "$base/metrics")" 200
+if grep -q 'phishguard_' "$work/proxied-metrics"; then fail "nginx exposes the metrics"; fi
+echo "ok: nginx serves the console for /metrics, not the exporter"
+scrape() {
+    dc exec -T api python -c 'import os, sys, urllib.request as u
+auth = {"Authorization": "Bearer " + os.environ["METRICS_TOKEN"]} if sys.argv[1] == "token" else {}
+try:
+    print(u.urlopen(u.Request("http://127.0.0.1:8000/metrics", headers=auth), timeout=5).read().decode())
+except u.HTTPError as e:
+    print("HTTP", e.code)' "$1"
+}
+expect "metrics without the token" "$(scrape none | tr -d '\r')" "HTTP 401"
+scrape token > "$work/metrics.txt"
+# has_series NAME LABEL...: a sample of NAME carrying every given label (in any order).
+has_series() {
+    name="$1"; shift
+    lines="$(grep "^$name{" "$work/metrics.txt")" || return 1
+    for label in "$@"; do lines="$(printf '%s\n' "$lines" | grep -F "$label")" || return 1; done
+}
+has_series phishguard_http_requests_total 'endpoint="analyze.analyze_message_route"' 'status_class="2xx"' \
+    || fail "analysis requests missing from the metrics"
+has_series phishguard_rate_limit_decisions_total 'scope="analysis"' 'outcome="allowed"' \
+    || fail "rate-limit decisions missing from the metrics"
+echo "ok: $(grep -c '^phishguard_' "$work/metrics.txt") phishguard series"
+
 step "Proxy rate limit (analysis zone)"
 limited=0
 i=0

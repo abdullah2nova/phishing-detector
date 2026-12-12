@@ -66,6 +66,8 @@ x-app-environment: &app-environment
   AI_MAX_CALLS_PER_USER_PER_DAY: ${AI_MAX_CALLS_PER_USER_PER_DAY:-100}
   AI_MAX_INPUT_CHARS: ${AI_MAX_INPUT_CHARS:-20000}
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  # Enables GET /metrics on the API (never proxied by the web service).
+  METRICS_TOKEN: ${METRICS_TOKEN:-}
 
 x-hardening: &hardening
   read_only: true

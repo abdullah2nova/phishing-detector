@@ -35,7 +35,8 @@ ENV PATH="/opt/venv/bin:${PATH}" \
     PYTHONUNBUFFERED=1 \
     APP_ENV=production \
     FLASK_SKIP_DOTENV=1 \
-    PORT=8000
+    PORT=8000 \
+    PROMETHEUS_MULTIPROC_DIR=/tmp/metrics
 
 RUN groupadd --system --gid 10001 phishguard \
  && useradd --system --uid 10001 --gid phishguard --no-create-home \

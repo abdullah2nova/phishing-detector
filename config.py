@@ -291,6 +291,7 @@ SECRET_KEY_PLACEHOLDERS = frozenset({
     "change-me", "changeme", "secret", "secret-key", "dev", "development",
 })
 MIN_PRODUCTION_SECRET_KEY_LENGTH = 32
+MIN_METRICS_TOKEN_LENGTH = 32
 
 
 def resolve_history_backend(configured: str | None, database_url: str | None) -> str:
@@ -359,6 +360,9 @@ class BaseConfig:
     AI_MAX_INPUT_CHARS = _get_int("AI_MAX_INPUT_CHARS", 20_000, minimum=1)
     CORS_ORIGINS = _get_origins()
     HSTS_ENABLED = _get_bool("HSTS_ENABLED", False)
+    # Bearer token for GET /metrics (Prometheus). Unset: the endpoint does not
+    # exist (404). At least 32 characters; never the same as SECRET_KEY.
+    METRICS_TOKEN = os.environ.get("METRICS_TOKEN", "").strip() or None
 
     MAX_HISTORY_ITEMS = _get_int("MAX_HISTORY_ITEMS", 1_000, minimum=1)
     STORE_ANALYSIS_HISTORY = _get_bool("STORE_ANALYSIS_HISTORY", False)
@@ -481,6 +485,8 @@ class BaseConfig:
             raise RuntimeError(f"DB_SSLMODE must be one of: {', '.join(SSL_MODES)}.")
         if cls.RATE_LIMIT_BACKEND == "database" and backend != "database":
             raise RuntimeError("RATE_LIMIT_BACKEND=database requires the PostgreSQL backend (DATABASE_URL).")
+        if cls.METRICS_TOKEN and len(cls.METRICS_TOKEN) < MIN_METRICS_TOKEN_LENGTH:
+            raise RuntimeError(f"METRICS_TOKEN must be at least {MIN_METRICS_TOKEN_LENGTH} characters.")
         cls._validate_identity_key()
         cls._validate_identity(backend)
 
@@ -584,6 +590,7 @@ class TestingConfig(BaseConfig):
     EMAIL_PROVIDER = "none"
     EMAIL_FROM = None
     PUBLIC_BASE_URL = None
+    METRICS_TOKEN = None
 
 
 class ProductionConfig(BaseConfig):
@@ -631,6 +638,8 @@ class ProductionConfig(BaseConfig):
             )
         if cls.DB_IDENTITY_KEY and hmac.compare_digest(key.encode(), cls.DB_IDENTITY_KEY.strip().encode()):
             raise RuntimeError("SECRET_KEY and DB_IDENTITY_KEY must be different keys (docs/ENCRYPTION.md).")
+        if cls.METRICS_TOKEN and hmac.compare_digest(key.encode(), cls.METRICS_TOKEN.encode()):
+            raise RuntimeError("METRICS_TOKEN must not be the SECRET_KEY: it is shared with the monitoring system.")
 
     @classmethod
     def _validate_database_transport(cls) -> None:
