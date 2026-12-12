@@ -98,7 +98,7 @@ The defaults (2 × 4) need up to about 0.7 GiB; the compose file allows 1 GiB.
 | `AUTH_COOKIE_SAMESITE` | `lax` | `lax` or `strict` |
 | `CSRF_TRUSTED_ORIGINS` | empty | Extra origins allowed to send state-changing requests. Same format rules as `CORS_ORIGINS`. Not needed when the console and API share an origin |
 | `AUTH_SESSION_LIFETIME_HOURS` / `AUTH_SESSION_IDLE_MINUTES` | `12` / `30` | Absolute and idle session limits |
-| `AUTH_LOGIN_RATE_LIMIT` / `AUTH_REGISTER_RATE_LIMIT` / `AUTH_RECOVERY_RATE_LIMIT` | `10` / `5` / `5` | Per client IP per minute, per worker process |
+| `AUTH_LOGIN_RATE_LIMIT` / `AUTH_REGISTER_RATE_LIMIT` / `AUTH_RECOVERY_RATE_LIMIT` | `10` / `5` / `5` | Per client network (IPv4 address or IPv6 /64) per minute, shared by every process through `RATE_LIMIT_BACKEND` ([SCALABILITY.md](SCALABILITY.md)) |
 | `AUTH_LOCKOUT_THRESHOLD` / `AUTH_LOCKOUT_MINUTES` | `10` / `15` | Per-account lockout after consecutive failures |
 | `AUTH_RESET_TOKEN_MINUTES` / `AUTH_VERIFY_TOKEN_HOURS` | `30` / `48` | One-time link lifetimes (≤ 7 days) |
 | `REGISTRATION_OPEN` | `true` (compose: `false`) | Initial value; administrators change it at run time |

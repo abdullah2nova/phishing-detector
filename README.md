@@ -544,8 +544,12 @@ publicly yet; see the open items before a launch.
 | [docs/DATABASE_OPERATIONS.md](docs/DATABASE_OPERATIONS.md) | new database, migrations, backups, rotation, disaster recovery |
 | [docs/HOSTING.md](docs/HOSTING.md) | hosting options and monthly cost estimates (USD and SAR) |
 | [docs/SECURITY.md](docs/SECURITY.md) | threat model, controls, residual risks |
+| [docs/SCALABILITY.md](docs/SCALABILITY.md) | shared rate limits and AI budgets, PostgreSQL vs Redis, connections, adding instances |
+| [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | load-testing method, scenarios, fault injection, measured results |
+| [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md) | logs, correlation IDs, Prometheus metrics, recommended alerts |
+| [docs/DISASTER_RECOVERY.md](docs/DISASTER_RECOVERY.md) | encrypted backups, verified restores, RPO/RTO, the rehearsal |
 
-**Continuous integration** ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on every push and pull request: the backend suite against PostgreSQL 17 (no skips allowed), migration checks, `pip-audit`, the frontend tests, type check, lint, build and `npm audit`, a gitleaks scan of the full history, hadolint, both image builds, and a smoke test of the production-like stack. It deploys nothing and needs no repository secrets.
+**Continuous integration** ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on every push and pull request: the backend suite against PostgreSQL 17 (no skips allowed), migration checks, `pip-audit`, the frontend tests, type check, lint, build and `npm audit`, a gitleaks scan of the full history, hadolint, both image builds, a smoke test of the production-like stack, a backup and restore rehearsal, and short load tests with fault injection against a fake AI provider. It deploys nothing and needs no repository secrets. Longer benchmarks run only by hand ([.github/workflows/benchmark.yml](.github/workflows/benchmark.yml)).
 
 ## Testing
 

@@ -142,12 +142,18 @@ done by the operator who owns the hosting account.
 - Database connections: instances × workers × (`DB_POOL_SIZE` +
   `DB_MAX_OVERFLOW`) (default 2 × 10 = 20 per instance) must stay below the
   server's limit, leaving room for operator jobs.
-- Rate limits and the AI budget are per worker process. With several
-  workers or instances the effective limits multiply; the nginx limits apply
-  per nginx instance. Set the AI provider's own spending limit as the hard cap.
+- Rate limits and AI budgets are shared by every worker and instance through
+  PostgreSQL, and fail closed (`RATE_LIMIT_FAILURE_MODE=closed`). The nginx
+  limits apply per nginx instance. Still set the AI provider's own spending
+  limit as the outer cap. See [SCALABILITY.md](SCALABILITY.md).
+- `METRICS_TOKEN` (32+ random characters, different from `SECRET_KEY`)
+  enables `/metrics` on the API port for your Prometheus. nginx never
+  proxies it ([OBSERVABILITY.md](OBSERVABILITY.md)).
 
-No load test has been run. Measure before choosing instance sizes for a
-public launch.
+Short load runs on a CI runner are recorded in
+[PERFORMANCE.md](PERFORMANCE.md). Run the manual benchmark against the
+configuration you intend to launch before choosing instance sizes; no
+production capacity is claimed.
 
 ## 6. The production-like local stack
 
@@ -205,8 +211,18 @@ limited to `contents: read`):
 - hadolint; both images built; the production-like stack started and checked:
   plaintext database connections refused, readiness with row-level security
   and identity trust enforced, non-root read-only containers, console headers
-  and SPA routing, sign-in, CSRF rejection, history, nginx rate limiting,
-  graceful shutdown.
+  and SPA routing, sign-in, CSRF rejection, history, shared rate limits in
+  fail-closed mode, `/metrics` (token required, not proxied), nginx rate
+  limiting, graceful shutdown;
+- a backup, encrypted restore and verification rehearsal against a scratch
+  PostgreSQL ([DISASTER_RECOVERY.md](DISASTER_RECOVERY.md));
+- load smoke tests (`loadtest/run.sh`, about 3 minutes, at most 15 simulated
+  clients, fake AI provider): a normal mix, per-IP saturation and a 30 s
+  database partition, each checked for uncontrolled errors, AI budget
+  overruns and latency bounds ([PERFORMANCE.md](PERFORMANCE.md)).
+
+Longer benchmarks run only when started by hand
+(`.github/workflows/benchmark.yml`).
 
 ## 8. Before a public launch (not done here)
 
@@ -214,13 +230,16 @@ These need a hosting account, a domain, money or a decision by the owner:
 
 - hosting account, domain and TLS certificate (see the hosting proposal in
   [HOSTING.md](HOSTING.md));
-- managed PostgreSQL with backups and PITR, and a **tested restore**;
+- managed PostgreSQL with backups and PITR, and a **tested restore** of that
+  platform's backups (the scripts in `scripts/backup/` are rehearsed locally
+  and in CI only, see [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md));
 - production secrets generated and stored in the platform's secret store;
-- monitoring and alerting on readiness, error rate, latency, database
-  connections and AI spend; log retention that matches the privacy policy;
+- a Prometheus (or compatible) scraper and alerting on readiness, error
+  rate, latency, database connections and AI spend (recommended rules in
+  [OBSERVABILITY.md](OBSERVABILITY.md)); log retention that matches the
+  privacy policy;
 - a privacy policy and terms (analyzed messages are personal data; Saudi
   PDPL applies to Saudi users), and a decision on the AI layer (text leaves
   your infrastructure when it is enabled);
-- a load test of the production configuration, and an external security
-  review or penetration test;
-- a shared rate-limit store if more than one API instance will run.
+- a load test of the production configuration (the manual benchmark on the
+  target platform), and an external security review or penetration test.

@@ -133,6 +133,13 @@ Flask, so **configure headers there too** (see section 7).
   never reaches the log formatter.
 - Never logged: passwords, session tokens, CSRF tokens, reset or confirmation
   links, message text, URLs under analysis, SQL parameters.
+- Correlation IDs: a client's `X-Request-ID` is kept only if it matches
+  `^[A-Za-z0-9_-]{8,64}$`, otherwise a random one is used, so it cannot
+  inject line breaks or fake fields into a log line (`test_observability.py`).
+- Metrics (`/metrics`) need a bearer token (`METRICS_TOKEN`, compared in
+  constant time), answer 404 when no token is configured, are never proxied
+  by nginx, and carry no user, IP or message labels. Labels are Flask
+  endpoint names and fixed enumerations ([OBSERVABILITY.md](OBSERVABILITY.md)).
 - CSRF rejections, authorization denials and undeclared endpoints are logged
   at warning or error level. Sign-in failures, lockouts and every account
   change go to `audit_events`. A failed sign-in for an address with no
@@ -154,7 +161,7 @@ Flask, so **configure headers there too** (see section 7).
 | R10 | **Client IP depends on proxy configuration** | A wrong `TRUSTED_PROXY_COUNT` lets clients spoof `X-Forwarded-For` | Set it to exactly the number of proxies you run |
 | R11 | **"Account exists" emails can be triggered by others** | Someone registering your address sends you a notice | Capped at 3 emails per address per 15 minutes |
 | R12 | **No self-service account deletion or data export** | Erasure is an operator task | Documented procedure in ACCOUNT_OPERATIONS.md |
-| R13 | **Python dependency audit not automated** | `pip-audit` was run by hand (section 8), but it is not in CI | Add `pip-audit` (or Dependabot) to CI |
+| R13 | **Resolved: Python dependency audit automated** | CI runs `pip-audit` over the runtime, development and load-test locks and `npm audit` on every push; Dependabot proposes updates | Section 8 |
 | R14 | **Concurrency is tested, not proven** | `test_concurrency.py` forces real overlap on the critical sections and checks invariants, but a passing run covers the interleavings it produced, not every possible one. Two same-user races are accepted: two simultaneous password changes from one account end with the later password, and two simultaneous "sign out other sessions" calls can sign each other out | Keep the row locks and atomic statements; extend the suite when a new sensitive operation is added |
 | R15 | **Resolved: history store default owner** | Previously the store's `owner` argument defaulted to `EVERYONE`, so a route that forgot it would have shown other users' data. Now there is no default on any read or write, malformed scopes are refused, and only the access layer can hand out wide scopes. Since migration 0003 the database enforces ownership as well (row-level security), so raw SQL mistakes in the application are caught too | `tests/test_ownership_contract.py`, `tests/test_row_level_security.py` |
 | R16 | **Resolved: operator purge** | `flask history purge` deletes by age across all owners, so it must stay an operator task | Since 0003 it runs as the schema owner only: the runtime role has no `DELETE` on history at all, the maintenance policies apply to the owner only, and every confirmed purge writes a `history.purged` audit event. Still CLI-only and dry-run by default |
@@ -164,6 +171,11 @@ Flask, so **configure headers there too** (see section 7).
 | R20 | **`DB_IDENTITY_KEY` is the trust anchor** | Whoever holds it can sign any identity and any account change; the owner role can read its HMAC pads | Keep it in a secret store, only in the web workers' environment; rotate on suspicion (`flask db identity-key install`/`retire`); restrict the owner role |
 | R21 | **Identity metadata readable, audit events forgeable by the runtime role** | Sign-in reads accounts before anyone is known; the application appends audit events | Token digests cannot be turned into cookies or links. Ship `audit_events` to an external store if forged entries matter. A narrower definer role for the functions is a further step ([IDENTITY_TRUST.md § 9](IDENTITY_TRUST.md#9-residual-risks)) |
 | R22 | **Encryption at rest and of backups depends on the operator** | Community PostgreSQL has no built-in data-file encryption, and the application cannot see the storage. Analyzed content is not encrypted at the field level: it would break history search ([ENCRYPTION.md § 8](ENCRYPTION.md#8-application-level-field-encryption--assessed-not-implemented)) | Storage or volume encryption and public-key backup encryption, as in [ENCRYPTION.md](ENCRYPTION.md) §§ 6–7. Row-level security limits what live database credentials can read |
+
+| R23 | **A database that freezes without closing connections holds requests** | TCP timeouts end connections to a host that stops acknowledging (about 10 s). A server process that is frozen while its kernel still acknowledges packets (for example a paused container) gives no such signal: requests wait until it resumes | Database health monitoring and failover on the platform; nginx `proxy_read_timeout` bounds what clients see. Measured with the `db-pause` benchmark ([PERFORMANCE.md](PERFORMANCE.md)) |
+| R24 | **Analysis availability depends on the database** | With `RATE_LIMIT_FAILURE_MODE=closed`, analyses answer 503 while the counters cannot be reached, by design: the alternative is unlimited use | `local` mode trades this for per-process limits; managed PostgreSQL with failover |
+| R25 | **`METRICS_TOKEN` is a static bearer secret** | Whoever holds it can read operational counts (no user data) | Keep it in the secret store, send it only on the private network, rotate it like other secrets |
+| R26 | **The load-test overlay weakens settings on purpose** | `loadtest/docker-compose.loadtest.yml` opens registration and points the AI client at a fake provider | Used only by `loadtest/run.sh` against the local stack; never combine it with a production deployment |
 
 The analysis engine itself is a heuristic screening tool. Its limitations are
 listed in the README.
@@ -248,3 +260,27 @@ packages found **no known vulnerabilities**, and `npm audit` found 0.
 An audit is a snapshot: re-run it before each release. Since 2026-12-12 CI
 runs `pip-audit` over both lock files and `npm audit` on every push, and
 Dependabot proposes dependency and base-image updates weekly.
+
+## 9. Review of the scaling and operations work (2026-12-12)
+
+This was an internal review of the shared limits, metrics, backups, load
+tests and failure handling, done by reading the code and running the tests
+listed. **It is not an external penetration test, and none has been done.**
+
+| Area | Finding | Status | Evidence |
+|---|---|---|---|
+| Rate-limit bypass | Switching between `/api/analyze` and `/api/url-check`, between instances or between IPv6 addresses inside one /64 shares one allowance. `X-Forwarded-For` counts only behind a configured proxy. Accounts are limited across addresses. Fixed windows allow up to 2× a limit across a boundary (R1) | Verified; R1 accepted | `test_shared_rate_limits.py`; CI saturation run (60 allowed, 19 301 refused) |
+| AI cost | Budgets are reserved atomically before each call and fail closed. The SDK never retries (`max_retries=0`), and timeouts end a call | Verified | `test_shared_rate_limits.py`, `test_resilience.py` (real SDK against a fake provider; mutation checks); load runs prove every AI call reached the fake provider and stayed within the minute budget |
+| Counter privacy | Buckets are HMAC digests keyed from `SECRET_KEY`; no IP, user ID or email address in the table, the logs or metric labels | Verified | `test_no_raw_identifier_reaches_the_database`, `test_labels_never_carry_client_supplied_or_personal_values` |
+| Counter integrity | The runtime role can only call `take()` and `purge_expired()`. It cannot read, lower or reset counters. A stolen runtime password can add hits (exhaust budgets) but not remove them | Verified; residual part accepted (R1) | `test_counters_can_be_counted_but_not_read_lowered_or_reset` |
+| Auth boundaries | `/metrics` has its own token and is absent without one. The endpoint-policy coverage test includes it | Verified | `test_observability.py`, `test_auth_unit.py`, CI smoke (401 without token, not proxied) |
+| Session and CSRF | Unchanged. The load harness itself was refused with 403 when it signed in with a session cookie but no CSRF token, as a browser that kept a stale cookie would be | Verified | `test_auth_api.py`; local load run (`csrf_token_rejected`) |
+| Concurrent admin actions | Unchanged; deadlock retry stays bounded (3 attempts) | Verified earlier | `test_concurrency.py` |
+| Connection exhaustion | Pool exhaustion answers 503 within `DB_POOL_TIMEOUT` and returns every connection. **Found and fixed:** a database host that vanished without closing connections could hold request threads for the kernel's retransmission limit (minutes); keepalives and `tcp_user_timeout` now end them in about 10 s. A frozen server remains (R23) | Fixed; R23 accepted | `test_resilience.py`, `test_database_config.py`; CI `fault db-partition` run (27 × 503, slowest 22 s, ready again afterwards) |
+| Metrics storage | **Found and fixed:** every recycled Gunicorn worker left about 30 KiB of metric files in the 16 MiB `/tmp`, which would fill within days of steady traffic (SIGBUS on a full tmpfs). Dead workers' files are now folded into two archive files under a lock | Fixed | `TestDeadWorkerArchive` (exact exposition preserved; mutation checks) |
+| Log injection | Correlation IDs are validated against a strict pattern. Log fields are allow-listed | Verified | `test_correlation_ids_cannot_inject_log_content`, `test_secrets_and_content_never_reach_the_logs` |
+| Redis | Not used, so there is no new service, credential or exposure | N/A | [SCALABILITY.md](SCALABILITY.md) § 2 |
+| Retention | Expired counters are purged in bounded batches. Analysis history retention is unchanged (no automatic deletion, by decision). Backups are pruned only with `--apply` and keep a minimum count | Verified | `test_expired_counters_are_purged_and_live_ones_kept`; DR rehearsal |
+| Backup confidentiality | Dumps are encrypted to a public key and checked for absent plaintext (`PGDMP`). The identity key store and counters are excluded. Passwords come only from a pgpass file (`PGPASSWORD` refused) | Verified locally and in CI; production backups not set up | [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md) |
+| Containers | The load-test and fake-provider containers run unprivileged, read-only, with no capabilities, on an internal network with no route out | Verified by configuration; CI runs them | `loadtest/docker-compose.loadtest.yml`, hadolint |
+| Dependencies | Locust and its dependencies are hash-locked in `loadtest/requirements.lock`, never installed in the application image, and audited in CI | Verified | CI `pip-audit` |

@@ -167,14 +167,29 @@ images are pinned by digest; Dependabot proposes updates.
 
 ## 6. Scaling model and its limits
 
-- **Horizontal:** the API is stateless apart from rate-limit and AI-budget
-  counters, which live in each worker process. Several instances work, but
-  every per-IP and AI limit then multiplies by the number of processes.
-  The nginx limits hold per nginx instance. A shared store for limits (for
-  example Redis) is not implemented.
+- **Horizontal:** the API keeps no state between requests. Rate-limit
+  counters and AI budgets are shared through PostgreSQL (migration 0005), so
+  every limit holds across all workers and instances. The nginx limits hold
+  per nginx instance. Details and the Redis comparison are in
+  [SCALABILITY.md](SCALABILITY.md).
 - **Database connections:** `instances × WEB_CONCURRENCY × (DB_POOL_SIZE +
   DB_MAX_OVERFLOW)` must stay below the server's connection limit.
 - **CPU:** analysis is pure Python and CPU bound; Argon2id sign-ins are CPU
   and memory bound (64 MiB each by default).
-- No load test has been run against the production configuration. Capacity
-  numbers must be measured before launch; none are claimed here.
+- **Failure behaviour:** if PostgreSQL is unreachable, limited endpoints
+  answer 503 and AI is skipped (fail closed). A server that vanishes without
+  closing connections is detected in about 10 s. A worker that exits has its
+  metrics folded into per-instance archive files.
+  [OBSERVABILITY.md](OBSERVABILITY.md) and
+  [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md) cover operations.
+- **Measured:** short load runs against the production-like stack on a CI
+  runner are in [PERFORMANCE.md](PERFORMANCE.md). They describe that
+  machine, not a production environment. No production capacity is claimed.
+
+## 7. Operations components
+
+| Component | Purpose | Where |
+|---|---|---|
+| `/metrics` | Prometheus exposition, summed over Gunicorn workers; bearer token (`METRICS_TOKEN`), never proxied by nginx | `app/observability.py`, [OBSERVABILITY.md](OBSERVABILITY.md) |
+| Backups | `pg_dump` as the owner, encrypted to a public key, verified, restorable into a scratch database | `scripts/backup/`, [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md) |
+| Load tests | Locust against the local stack with a fake AI provider and fault injection | `loadtest/`, [PERFORMANCE.md](PERFORMANCE.md) |
