@@ -7,6 +7,7 @@ when the database is unreachable (an unused local port).
 
 from __future__ import annotations
 
+import contextlib
 import io
 import logging
 import os
@@ -181,6 +182,40 @@ class TestProductionTransportAndKeys(unittest.TestCase):
             self._production(DATABASE_URL="postgresql+psycopg://u:p@db.internal/app?sslmode=disable",
                              DB_TLS_TERMINATED_LOCALLY=True).validate()
         self.assertIn("loopback", str(ctx.exception))
+
+    @staticmethod
+    @contextlib.contextmanager
+    def _libpq_env(env: dict[str, str]):
+        """Exactly these libpq host variables, whatever the machine running the tests has set."""
+        with patch.dict(os.environ, env):
+            for key in ("PGHOST", "PGHOSTADDR"):
+                if key not in env:
+                    os.environ.pop(key, None)
+            yield
+
+    def test_the_local_proxy_exception_checks_where_libpq_really_connects(self) -> None:
+        # libpq dials hostaddr (URL, else PGHOSTADDR) and uses host only for naming; with
+        # no host in the URL it falls back to PGHOST. A "localhost" URL is not enough.
+        remote_cases = {
+            "hostaddr in the URL": ("postgresql+psycopg://u:p@localhost/app?hostaddr=203.0.113.5&sslmode=disable", {}),
+            "one remote hostaddr in a list": (
+                "postgresql+psycopg://u:p@localhost,localhost/app?hostaddr=127.0.0.1,203.0.113.5&sslmode=disable", {}),
+            "PGHOSTADDR": ("postgresql+psycopg://u:p@localhost/app?sslmode=disable", {"PGHOSTADDR": "203.0.113.5"}),
+            "PGHOST without a URL host": ("postgresql+psycopg://u:p@/app?sslmode=disable", {"PGHOST": "db.internal"}),
+        }
+        for name, (url, env) in remote_cases.items():
+            with self.subTest(case=name), self._libpq_env(env), self.assertRaises(RuntimeError) as ctx:
+                self._production(DATABASE_URL=url, DB_TLS_TERMINATED_LOCALLY=True).validate()
+            self.assertNotIn("u:p@", str(ctx.exception))
+        local_cases = {
+            "loopback hostaddr": ("postgresql+psycopg://u:p@localhost/app?hostaddr=127.0.0.1&sslmode=disable", {}),
+            "URL host wins over PGHOST": ("postgresql+psycopg://u:p@127.0.0.1/app?sslmode=disable",
+                                          {"PGHOST": "db.internal"}),
+            "loopback PGHOSTADDR": ("postgresql+psycopg://u:p@localhost/app?sslmode=disable", {"PGHOSTADDR": "::1"}),
+        }
+        for name, (url, env) in local_cases.items():
+            with self.subTest(case=name), self._libpq_env(env):
+                self._production(DATABASE_URL=url, DB_TLS_TERMINATED_LOCALLY=True).validate()
 
     def test_transport_classification(self) -> None:
         from config import database_transport, effective_sslmode

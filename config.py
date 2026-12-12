@@ -154,18 +154,42 @@ def effective_sslmode(database_url: str, configured: str | None) -> str:
     return mode
 
 
+def _split_hosts(value: str | None) -> list[str]:
+    return [part.strip() for part in (value or "").split(",") if part.strip()]
+
+
+def _is_loopback_address(value: str) -> bool:
+    import ipaddress
+
+    try:
+        return ipaddress.ip_address(value.strip("[]")).is_loopback
+    except ValueError:
+        return False
+
+
 def database_host_is_local(database_url: str) -> bool:
-    """True when every host is loopback or a Unix-domain socket directory (no network hop)."""
+    """True when libpq can only reach loopback or a Unix-domain socket (no network hop).
+
+    Checks what libpq actually dials, not just the URL's host name:
+    ``hostaddr`` (from the URL, else PGHOSTADDR) is the address libpq connects
+    to, with ``host`` used only for naming, so every ``hostaddr`` must be
+    loopback too. Without a host in the URL, libpq falls back to PGHOST.
+    """
     from sqlalchemy.engine import make_url
 
     url = make_url(database_url)
-    hosts = [part.strip() for part in (url.host or "").split(",") if part.strip()]
-    socket_hosts = _url_parameter(database_url, "host")
-    if socket_hosts:
-        hosts += [part.strip() for part in socket_hosts.split(",") if part.strip()]
+    addresses = _split_hosts(_url_parameter(database_url, "hostaddr") or os.environ.get("PGHOSTADDR"))
+    if not all(_is_loopback_address(address) for address in addresses):
+        return False
+    hosts = _split_hosts(url.host) + _split_hosts(_url_parameter(database_url, "host"))
     if not hosts:
-        return True  # libpq's default: the local Unix-domain socket
-    return all(host.lower() in _LOCAL_DATABASE_HOSTS or host.startswith("/") for host in hosts)
+        hosts = _split_hosts(os.environ.get("PGHOST"))
+    if not hosts:
+        return True  # libpq's default: the local Unix-domain socket (localhost on Windows)
+    return all(
+        host.lower() in _LOCAL_DATABASE_HOSTS or _is_loopback_address(host) or host.startswith("/")
+        for host in hosts
+    )
 
 
 def database_transport(database_url: str, configured: str | None, *, terminated_locally: bool = False) -> str:

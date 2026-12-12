@@ -155,8 +155,11 @@ server is authenticated:
 the same host that encrypts the onward connection: Cloud SQL Auth Proxy,
 PgBouncer with server TLS, or stunnel. Set `DB_TLS_TERMINATED_LOCALLY=true`
 to accept a plaintext-capable `sslmode` in that case. It is accepted **only**
-when every host in the URL is loopback or a Unix socket. With a remote host,
-startup refuses.
+when everything libpq will actually connect to is loopback or a Unix socket:
+every host in the URL (or `PGHOST` when the URL has none) and every
+`hostaddr` (from the URL, else `PGHOSTADDR`), because libpq dials `hostaddr`
+and uses `host` only as a name. With a remote address anywhere, startup
+refuses.
 
 **Visibility**
 - At startup the application logs the negotiated protocol from
