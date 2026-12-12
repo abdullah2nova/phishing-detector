@@ -81,7 +81,11 @@ class TestAiProviderFailures(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["ai"]["error"], "AI analysis is temporarily unavailable.")
         self.assertIn("overall_score", response.get_json())
-        self.assertLess(elapsed, 2.5)  # 0.5 s timeout, no retries (3 attempts would take > 1.5 s plus backoff)
+        # The provider would answer after 5 s: finishing well before that shows
+        # the 0.5 s timeout fired. (The rest of the analysis takes 0.5-1 s on a
+        # slow machine, so the bound leaves room for that, not for waiting.)
+        # The request count below is what proves there was no retry.
+        self.assertLess(elapsed, 4.0)
         self.assertEqual(self.provider.requests, 1)
         self.assertEqual(counter(AI_CALLS, outcome="timeout") - before, 1)
 
@@ -92,12 +96,14 @@ class TestAiProviderFailures(unittest.TestCase):
                 self.provider.status = status
                 self.provider.requests = 0
                 before = counter(AI_CALLS, outcome=outcome)
-                response, elapsed = self.analyze()
+                response, _ = self.analyze()
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.get_json()["ai"]["error"], "AI analysis is temporarily unavailable.")
-                self.assertEqual(self.provider.requests, 1)  # the SDK default would make 3
+                # Exactly one upstream request: the SDK default (max_retries=2)
+                # would make 3. A wall-clock bound would add nothing here but
+                # flakiness, since the fake provider answers at once either way.
+                self.assertEqual(self.provider.requests, 1)
                 self.assertEqual(counter(AI_CALLS, outcome=outcome) - before, 1)
-                self.assertLess(elapsed, 2.0)
 
 
 class ResilienceDatabaseConfig(TestingConfig):
