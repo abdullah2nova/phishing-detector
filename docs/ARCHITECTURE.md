@@ -43,8 +43,8 @@ flowchart LR
 | Component | What it is | Holds secrets | State |
 |---|---|---|---|
 | **web** | nginx serving the Vite production build; proxies `/api/*` and `/health*` to the API on the same origin | none | none |
-| **api** | Flask application (app factory `app.create_app`) served by Gunicorn `gthread` workers (`wsgi:app`) | `SECRET_KEY`, `DB_IDENTITY_KEY`, runtime database password, optional AI and SMTP keys | none; per-process rate-limit counters only |
-| **PostgreSQL** | analyses, accounts, sessions, audit trail, identity keys | role passwords, stored identity key | all persistent state |
+| **api** | Flask application (app factory `app.create_app`) served by Gunicorn `gthread` workers (`wsgi:app`) | `SECRET_KEY`, `DB_IDENTITY_KEY`, runtime database password, optional AI and SMTP keys | none (rate-limit counters and AI budgets live in PostgreSQL, migration 0005) |
+| **PostgreSQL** | analyses, accounts, sessions, audit trail, identity keys, shared rate-limit counters | role passwords, stored identity key | all persistent state |
 | **migrate** | the API image run once per operation with the owner's credentials: migrations, identity keys, administrators | owner password | none |
 | **AI provider** | optional second opinion on message text | — | external |
 
@@ -70,10 +70,14 @@ sequenceDiagram
     N->>G: proxy; X-Forwarded-For = client address (replaced, not appended)
     G->>F: WSGI call
     F->>F: ProxyFix (exactly TRUSTED_PROXY_COUNT hops), request ID, size limit
+    F->>P: client-network analysis limit (phishguard_limits.take, shared)
     F->>F: endpoint policy: session required, Origin check, CSRF token
-    F->>F: per-IP analysis rate limit (per process)
+    F->>P: per-account analysis limit (USER_RATE_LIMIT, shared)
     F->>F: analysis: URL extraction (linear time), URL and message signals, scoring
-    opt ANTHROPIC_API_KEY set and the shared AI budget allows it
+    opt ANTHROPIC_API_KEY set
+        F->>P: reserve one AI call: global minute, global day, per-account day (all or none)
+    end
+    opt the reservation succeeded
         F-->>F: provider call with truncated text, REQUEST_TIMEOUT
     end
     F->>P: BEGIN; signed identity (HMAC) set for the transaction; INSERT analysis

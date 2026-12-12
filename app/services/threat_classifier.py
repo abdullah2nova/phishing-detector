@@ -29,7 +29,9 @@ Design:
 from __future__ import annotations
 
 import json
+import logging
 import os
+import time
 from typing import Optional
 
 from app.models.analysis_result import AIFinding, AnalysisResult, UrlFinding, new_id, now_iso
@@ -78,10 +80,63 @@ def ai_is_configured() -> bool:
 
 
 AI_BUDGET_EXHAUSTED = "AI analysis was skipped: the service's AI usage limit has been reached."
+AI_BUDGET_UNAVAILABLE = "AI analysis was skipped: the AI usage limit could not be checked."
+AI_UNAVAILABLE = "AI analysis is temporarily unavailable."
+
+# Provider failures, by the SDK's exception class names (checked along the
+# class hierarchy, most specific first). Everything else is "unexpected".
+_AI_ERROR_CATEGORIES = (
+    ("APITimeoutError", "timeout"),
+    ("RateLimitError", "rate_limited"),
+    ("APIConnectionError", "connection"),
+    ("AuthenticationError", "auth"),
+    ("PermissionDeniedError", "auth"),
+    ("InternalServerError", "provider_error"),
+    ("APIStatusError", "provider_error"),
+)
+
+# Receives (outcome, duration_seconds, input_tokens, output_tokens) for every
+# attempted AI call; app/observability.py installs the metrics sink.
+_ai_event_sink = None
+
+
+def set_ai_event_sink(sink) -> None:
+    global _ai_event_sink
+    _ai_event_sink = sink
+
+
+def ai_error_category(exc: BaseException) -> str:
+    names = {cls.__name__ for cls in type(exc).__mro__}
+    for name, category in _AI_ERROR_CATEGORIES:
+        if name in names:
+            return category
+    return "unexpected"
+
+
+def _logger() -> logging.Logger:
+    from flask import current_app, has_app_context
+
+    return current_app.logger if has_app_context() else logging.getLogger(__name__)
+
+
+def _record_ai_call(outcome: str, started: float, response=None) -> None:
+    duration = time.perf_counter() - started
+    usage = getattr(response, "usage", None)
+    input_tokens = getattr(usage, "input_tokens", 0) if usage is not None else 0
+    output_tokens = getattr(usage, "output_tokens", 0) if usage is not None else 0
+    input_tokens = input_tokens if isinstance(input_tokens, int) else 0
+    output_tokens = output_tokens if isinstance(output_tokens, int) else 0
+    log = _logger().info if outcome == "ok" else _logger().warning
+    log("ai_call_completed" if outcome == "ok" else "ai_call_failed", extra={
+        "reason": outcome,
+        "duration_ms": round(duration * 1000, 1),
+    })
+    if _ai_event_sink is not None:
+        _ai_event_sink(outcome, duration, input_tokens, output_tokens)
 
 
 def _ai_analysis(message: str, request_timeout: float | None = None, *, allowed: bool = True,
-                 max_input_chars: int | None = None) -> Optional[AIFinding]:
+                 max_input_chars: int | None = None, skip_reason: str | None = None) -> Optional[AIFinding]:
     """Perform optional semantic analysis via Claude Haiku 4.5 API.
 
     Returns None immediately if not configured (no package or API key).
@@ -138,12 +193,17 @@ def _ai_analysis(message: str, request_timeout: float | None = None, *, allowed:
     if not ai_is_configured():
         return None
     if not allowed:
-        return AIFinding(score=0, level="LOW", confidence="low", summary="", error=AI_BUDGET_EXHAUSTED)
+        error = AI_BUDGET_UNAVAILABLE if skip_reason == "unavailable" else AI_BUDGET_EXHAUSTED
+        return AIFinding(score=0, level="LOW", confidence="low", summary="", error=error)
     if max_input_chars is not None:
         message = message[:max_input_chars]
 
+    started = time.perf_counter()
     try:
-        client = anthropic.Anthropic(timeout=request_timeout)
+        # max_retries=0: one reserved budget unit is exactly one billed call,
+        # and the request can never outlast REQUEST_TIMEOUT through SDK
+        # retries (the SDK default is 2 retries with backoff).
+        client = anthropic.Anthropic(timeout=request_timeout, max_retries=0)
         response = client.messages.create(
             model=AI_MODEL,
             max_tokens=600,
@@ -153,19 +213,16 @@ def _ai_analysis(message: str, request_timeout: float | None = None, *, allowed:
                 "content": f"Analyze this message:\n\n---\n{message}\n---",
             }],
         )
-    except Exception:  # Preserve service continuity without exposing provider details.
-        return AIFinding(
-            score=0,
-            level="LOW",
-            confidence="low",
-            summary="",
-            error="AI analysis is temporarily unavailable.",
-        )
+    except Exception as exc:  # Preserve service continuity without exposing provider details.
+        _record_ai_call(ai_error_category(exc), started)
+        return AIFinding(score=0, level="LOW", confidence="low", summary="", error=AI_UNAVAILABLE)
 
     raw_text = "".join(
-        block.text for block in response.content if getattr(block, "type", None) == "text"
+        block.text for block in (getattr(response, "content", None) or []) if getattr(block, "type", None) == "text"
     )
-    return _parse_ai_response(raw_text)
+    finding = _parse_ai_response(raw_text)
+    _record_ai_call("parse_error" if finding.error else "ok", started, response)
+    return finding
 
 
 def _parse_ai_response(raw_text: str) -> AIFinding:
@@ -242,7 +299,7 @@ def _parse_ai_response(raw_text: str) -> AIFinding:
     )
 
 def classify_message(message: str, request_timeout: float | None = None, *, ai_allowed: bool = True,
-                     ai_max_input_chars: int | None = None) -> AnalysisResult:
+                     ai_max_input_chars: int | None = None, ai_skip_reason: str | None = None) -> AnalysisResult:
     """Run every analysis layer on a message and return one combined verdict.
 
     Orchestrates the complete phishing detection pipeline:
@@ -306,7 +363,7 @@ def classify_message(message: str, request_timeout: float | None = None, *, ai_a
     pattern_score = int(pattern_analysis["score"])
 
     ai_finding = _ai_analysis(message, request_timeout=request_timeout, allowed=ai_allowed,
-                              max_input_chars=ai_max_input_chars)
+                              max_input_chars=ai_max_input_chars, skip_reason=ai_skip_reason)
     ai_score = ai_finding.score if (ai_finding is not None and not ai_finding.error) else 0
 
     overall_score = min(100, max(keyword_score, url_score, pattern_score, ai_score))

@@ -153,9 +153,11 @@ class RecordingAnthropic:
     """Stands in for the anthropic module: records every call, never touches the network."""
 
     calls: list[dict] = []
+    clients: list[dict] = []
 
     class Anthropic:
-        def __init__(self, timeout: float | None = None) -> None:
+        def __init__(self, timeout: float | None = None, max_retries: int | None = None) -> None:
+            RecordingAnthropic.clients.append({"timeout": timeout, "max_retries": max_retries})
             self.messages = self
 
         def create(self, **kwargs):
@@ -180,6 +182,7 @@ class TestAiCostControls(unittest.TestCase):
         from app.services import threat_classifier
 
         RecordingAnthropic.calls = []
+        RecordingAnthropic.clients = []
         patches = (
             patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test-key-not-real"}),
             patch.object(threat_classifier, "anthropic", RecordingAnthropic),
@@ -217,6 +220,70 @@ class TestAiCostControls(unittest.TestCase):
         sent = RecordingAnthropic.calls[0]["messages"][0]["content"]
         self.assertNotIn("x" * 51, sent)
         self.assertIn("x" * 50, sent)
+
+    def test_the_sdk_never_retries_so_one_budget_unit_is_one_billed_call(self) -> None:
+        self._ai()
+        self.assertEqual(RecordingAnthropic.clients, [{"timeout": 10.0, "max_retries": 0}])
+
+    def test_provider_failures_are_categorised_and_spend_exactly_one_unit_each(self) -> None:
+        from unittest.mock import patch
+
+        from app.services import threat_classifier
+
+        outcomes: list[str] = []
+        threat_classifier.set_ai_event_sink(lambda outcome, *_: outcomes.append(outcome))
+        self.addCleanup(threat_classifier.set_ai_event_sink, None)
+        attempts: list[str] = []
+
+        def failing(name: str):
+            error = type(name, (Exception,), {})
+
+            class Failing(RecordingAnthropic.Anthropic):
+                def create(self, **kwargs):
+                    attempts.append(name)
+                    raise error("provider detail that must not leak")
+
+            return type("Module", (), {"Anthropic": Failing})
+
+        with self.assertLogs(self.client.application.logger, level="WARNING") as logs:
+            for name in ("APITimeoutError", "RateLimitError"):
+                with patch.object(threat_classifier, "anthropic", failing(name)):
+                    ai = self._ai()
+                self.assertEqual(ai["error"], "AI analysis is temporarily unavailable.")
+            # The per-minute budget (2) is now spent by the two failed calls: no third call.
+            self.assertIn("usage limit", self._ai()["error"])
+        self.assertEqual(attempts, ["APITimeoutError", "RateLimitError"])
+        self.assertEqual(outcomes, ["timeout", "rate_limited"])
+        logged = [(r.getMessage(), getattr(r, "reason", None)) for r in logs.records]
+        self.assertIn(("ai_call_failed", "timeout"), logged)
+        self.assertIn(("ai_call_failed", "rate_limited"), logged)
+        self.assertNotIn("provider detail", " ".join(r.getMessage() for r in logs.records))
+
+    def test_error_categories(self) -> None:
+        from app.services.threat_classifier import ai_error_category
+
+        def instance(*names: str) -> Exception:
+            cls = Exception
+            for name in names:
+                cls = type(name, (cls,), {})
+            return cls()
+
+        self.assertEqual(ai_error_category(instance("APIError", "APIConnectionError", "APITimeoutError")), "timeout")
+        self.assertEqual(ai_error_category(instance("APIError", "APIConnectionError")), "connection")
+        self.assertEqual(ai_error_category(instance("APIStatusError", "RateLimitError")), "rate_limited")
+        self.assertEqual(ai_error_category(instance("APIStatusError", "AuthenticationError")), "auth")
+        self.assertEqual(ai_error_category(instance("APIStatusError", "InternalServerError")), "provider_error")
+        self.assertEqual(ai_error_category(instance("APIStatusError")), "provider_error")
+        self.assertEqual(ai_error_category(ValueError()), "unexpected")
+
+    def test_the_real_sdk_exception_names_match(self) -> None:
+        import anthropic
+
+        for name in ("APITimeoutError", "RateLimitError", "APIConnectionError", "AuthenticationError",
+                     "PermissionDeniedError", "InternalServerError", "APIStatusError"):
+            with self.subTest(name=name):
+                self.assertTrue(isinstance(getattr(anthropic, name), type))
+        self.assertTrue(issubclass(anthropic.APITimeoutError, anthropic.APIConnectionError))
 
     def test_no_budget_is_spent_when_ai_is_not_configured(self) -> None:
         from unittest.mock import patch

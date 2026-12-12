@@ -65,6 +65,7 @@ ALL_TABLES = (
 )
 RLS_SCHEMA = "phishguard_rls"
 IDENTITY_SCHEMAS = ("phishguard_auth", "phishguard_keys")
+LIMITS_SCHEMA = "phishguard_limits"
 # A fresh key per test run: legitimate application code signs with it; tests
 # playing an attacker never see it.
 TEST_IDENTITY_KEY = secrets.token_urlsafe(32)
@@ -114,7 +115,7 @@ def drop_schema() -> None:
     """Drop every PhishGuard table and schema (disposable test database only)."""
     with engine().begin() as connection:
         connection.execute(text(f"DROP TABLE IF EXISTS {ALL_TABLES}, alembic_version CASCADE"))
-        for schema in (RLS_SCHEMA, *IDENTITY_SCHEMAS):
+        for schema in (RLS_SCHEMA, *IDENTITY_SCHEMAS, LIMITS_SCHEMA):
             connection.execute(text(f"DROP SCHEMA IF EXISTS {schema} CASCADE"))
 
 
@@ -172,6 +173,8 @@ def add_legacy_record(record: Any) -> None:
 def truncate_all() -> None:
     with engine().begin() as connection:
         connection.execute(text(f"TRUNCATE {ALL_TABLES} RESTART IDENTITY CASCADE"))
+        if connection.execute(text(f"SELECT to_regclass('{LIMITS_SCHEMA}.counters') IS NOT NULL")).scalar():
+            connection.execute(text(f"TRUNCATE {LIMITS_SCHEMA}.counters"))
 
 
 def scalar(sql: str, **params: Any) -> Any:

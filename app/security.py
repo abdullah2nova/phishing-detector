@@ -3,92 +3,68 @@
 from __future__ import annotations
 
 import re
-import threading
 import time
 import uuid
-from collections import defaultdict, deque
 
 from flask import Flask, Response, current_app, g, request
-from werkzeug.exceptions import RequestEntityTooLarge, TooManyRequests
+from werkzeug.exceptions import RequestEntityTooLarge
+
+# InMemoryRateLimiter stays importable from here for existing callers.
+from app.limits import AiDecision, InMemoryRateLimiter, RateLimiter, client_network, create_rate_limiter  # noqa: F401
 
 REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
-# Endpoints that run the analysis engine. They share one per-client budget
-# (RATE_LIMIT per minute), so switching endpoints does not double it.
+# Endpoints that run the analysis engine. They share one per-client-network
+# budget (RATE_LIMIT per minute) and one per-account budget (USER_RATE_LIMIT),
+# so switching endpoints does not double either.
 ANALYSIS_ENDPOINTS = frozenset({"analyze.analyze_message_route", "url_check.url_check_route"})
 
 
-class InMemoryRateLimiter:
-    """A bounded, thread-safe sliding-window limiter for a single process.
+def analysis_identity() -> str:
+    """Who an analysis counts against: the signed-in account, else the client network."""
+    from app.auth.runtime import auth_enabled, current_principal
 
-    This is intentionally a baseline safeguard. Multi-instance deployments
-    should replace it with a shared store-backed limiter at the edge/proxy.
-    """
-
-    # Above this many tracked keys, idle ones are dropped so that a flood of
-    # distinct clients (or email addresses) cannot grow memory without bound.
-    MAX_TRACKED_KEYS = 10_000
-
-    def __init__(self) -> None:
-        self._requests: dict[str, deque[float]] = defaultdict(deque)
-        self._lock = threading.Lock()
-        self._longest_window = 60.0
-
-    def check(self, key: str, limit: int, now: float | None = None, *, window_seconds: float = 60.0) -> None:
-        """Raise 429 when ``key`` has used up its allowance for the window."""
-        if not self.allow(key, limit, now, window_seconds=window_seconds):
-            raise TooManyRequests(description="Rate limit exceeded. Please try again later.")
-
-    def allow(self, key: str, limit: int, now: float | None = None, *, window_seconds: float = 60.0) -> bool:
-        """Record one attempt for ``key`` and say whether it was within the limit."""
-        if limit <= 0:
-            return True
-        current_time = time.monotonic() if now is None else now
-        cutoff = current_time - window_seconds
-        with self._lock:
-            self._longest_window = max(self._longest_window, window_seconds)
-            if len(self._requests) > self.MAX_TRACKED_KEYS:
-                self._prune(current_time)
-            timestamps = self._requests[key]
-            while timestamps and timestamps[0] <= cutoff:
-                timestamps.popleft()
-            if len(timestamps) >= limit:
-                return False
-            timestamps.append(current_time)
-            return True
-
-    def _prune(self, current_time: float) -> None:
-        stale_before = current_time - self._longest_window
-        for key in [key for key, stamps in self._requests.items() if not stamps or stamps[-1] <= stale_before]:
-            del self._requests[key]
+    if auth_enabled():
+        principal = current_principal()
+        if principal is not None:
+            return f"user:{principal.user_id}"
+    return f"net:{client_network(request.remote_addr)}"
 
 
 def ai_budget_allows() -> bool:
-    """Spend one call of this process's AI budget, or say it is used up.
+    """Reserve one AI call against the shared budgets, or say why not.
 
     The AI provider is billed per call, and every client shares one account,
-    so per-client rate limits alone do not cap the bill: AI_MAX_CALLS_PER_DAY
-    and AI_MAX_CALLS_PER_MINUTE cap all clients together. The budget is per
-    process (multiply by workers and instances); set a hard spend limit at the
-    provider as well. When it is used up, analyses still complete without AI.
+    so per-client rate limits alone do not cap the bill. One reservation
+    counts against AI_MAX_CALLS_PER_MINUTE and AI_MAX_CALLS_PER_DAY (every
+    client together) and AI_MAX_CALLS_PER_USER_PER_DAY (this account, or this
+    client network without sign-in) -- all or none. With the database backend
+    the budgets are shared by every process and instance. If the budget
+    cannot be checked, no AI call is made (fails closed). Analyses still
+    complete without AI; set a hard spend limit at the provider as well.
     """
-    limiter: InMemoryRateLimiter = current_app.extensions["rate_limiter"]
+    return ai_budget_decision().allowed
+
+
+def ai_budget_decision() -> AiDecision:
+    """Reserve one AI call (see ``ai_budget_allows``) and return the decision with its reason."""
+    limiter: RateLimiter = current_app.extensions["rate_limiter"]
     config = current_app.config
-    for key, limit, window in (
-        ("ai:all-clients:day", config["AI_MAX_CALLS_PER_DAY"], 86_400.0),
-        ("ai:all-clients:minute", config["AI_MAX_CALLS_PER_MINUTE"], 60.0),
-    ):
-        if not limiter.allow(key, limit, window_seconds=window):
-            current_app.logger.warning("ai_budget_exhausted", extra={
-                "request_id": getattr(g, "request_id", None),
-                "reason": key.rsplit(":", 1)[-1],
-            })
-            return False
-    return True
+    request_id = getattr(g, "request_id", None)
+    decision = limiter.reserve_ai_call(
+        per_minute=config["AI_MAX_CALLS_PER_MINUTE"],
+        per_day=config["AI_MAX_CALLS_PER_DAY"],
+        per_identity_per_day=config.get("AI_MAX_CALLS_PER_USER_PER_DAY", 0),
+        identity=analysis_identity(),
+        request_id=request_id,
+    )
+    if not decision.allowed and decision.reason != "unavailable":
+        current_app.logger.warning("ai_budget_exhausted", extra={"request_id": request_id, "reason": decision.reason})
+    return decision
 
 
 def init_request_security(app: Flask) -> None:
     """Register request limits, correlation IDs, safe headers, and logging."""
-    app.extensions["rate_limiter"] = InMemoryRateLimiter()
+    app.extensions["rate_limiter"] = create_rate_limiter(app)
 
     @app.before_request
     def enforce_request_controls() -> None:
@@ -105,8 +81,10 @@ def init_request_security(app: Flask) -> None:
             raise RequestEntityTooLarge()
 
         if request.method == "POST" and request.endpoint in ANALYSIS_ENDPOINTS:
-            limiter: InMemoryRateLimiter = current_app.extensions["rate_limiter"]
-            limiter.check(f"analysis:{request.remote_addr or 'unknown'}", current_app.config["RATE_LIMIT"])
+            # Before authentication, so a flood is refused without a session lookup.
+            limiter: RateLimiter = current_app.extensions["rate_limiter"]
+            limiter.check(f"analysis:{client_network(request.remote_addr)}", current_app.config["RATE_LIMIT"],
+                          request_id=g.request_id)
 
     @app.after_request
     def add_security_headers_and_log(response: Response) -> Response:
@@ -155,3 +133,26 @@ def init_request_security(app: Flask) -> None:
             },
         )
         return response
+
+
+def init_user_limits(app: Flask) -> None:
+    """Per-account analysis limit (USER_RATE_LIMIT per minute), after authentication.
+
+    Registered after the access-policy hook, so the caller is known. Applies to
+    every analysis endpoint through one shared key.
+    """
+
+    @app.before_request
+    def enforce_user_analysis_limit() -> None:
+        limit = current_app.config.get("USER_RATE_LIMIT", 0)
+        if not limit or request.method != "POST" or request.endpoint not in ANALYSIS_ENDPOINTS:
+            return
+        from app.auth.runtime import auth_enabled, current_principal
+
+        if not auth_enabled():
+            return
+        principal = current_principal()
+        if principal is None:
+            return  # the access policy has already refused the request
+        limiter: RateLimiter = current_app.extensions["rate_limiter"]
+        limiter.check(f"analysis-user:{principal.user_id}", limit, request_id=g.request_id)

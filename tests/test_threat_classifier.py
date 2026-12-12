@@ -58,7 +58,7 @@ class TestClassifyMessage(unittest.TestCase):
     @patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-key"})
     def test_ai_failure_is_redacted_and_non_fatal(self) -> None:
         class FailingClient:
-            def __init__(self, timeout: float | None = None) -> None:
+            def __init__(self, timeout: float | None = None, max_retries: int | None = None) -> None:
                 self.timeout = timeout
                 self.messages = self
 

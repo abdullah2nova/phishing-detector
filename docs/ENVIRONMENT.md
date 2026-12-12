@@ -54,7 +54,10 @@ The defaults (2 × 4) need up to about 0.7 GiB; the compose file allows 1 GiB.
 | `MAX_MESSAGE_LENGTH` | `100000` | Characters per analyzed message |
 | `MAX_URL_LENGTH` | `8192` | Characters per checked URL |
 | `REQUEST_TIMEOUT` | `10` | Seconds allowed for the optional AI provider call |
-| `RATE_LIMIT` | `60` (prod), `0` (dev) | Analysis requests (`/api/analyze` and `/api/url-check` together) per client IP per minute, **per worker process**. 0 disables |
+| `RATE_LIMIT` | `60` (prod), `0` (dev) | Analysis requests (`/api/analyze` and `/api/url-check` together) per client network per minute: the IPv4 address, or the /64 of an IPv6 address. 0 disables |
+| `USER_RATE_LIMIT` | `30` (prod), `0` (dev) | Analysis requests per signed-in account per minute, both endpoints together. 0 disables |
+| `RATE_LIMIT_BACKEND` | `database` with PostgreSQL, else `memory` | `database`: counters in PostgreSQL (migration 0005), shared by every worker and instance. `memory`: per process, so limits multiply by `WEB_CONCURRENCY` × instances (logged as a warning in production) |
+| `RATE_LIMIT_FAILURE_MODE` | `closed` (prod), `local` (dev) | When the counters cannot be reached: `closed` answers 503 on limited endpoints; `local` falls back to per-process counters. Both log `rate_limit_backend_unavailable` at ERROR on every occurrence. The AI budget always fails closed |
 | `TRUSTED_PROXY_COUNT` | `0` | Number of reverse proxies whose `X-Forwarded-*` headers are trusted. Must equal the real number of hops: too high lets clients spoof their IP, too low makes every client look like the proxy. `1` in the compose stack (nginx) |
 | `CORS_ORIGINS` | empty | Extra browser origins allowed to call the API cross-origin. Bare origins only (`https://host[:port]`); `https` only in production; no `*`. Sign-in never works cross-origin |
 | `HSTS_ENABLED` | on in production (*flag*) | Sends `Strict-Transport-Security` on API responses |
@@ -119,12 +122,17 @@ The defaults (2 × 4) need up to about 0.7 GiB; the compose file allows 1 GiB.
 | Variable | Default | Notes |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | none | **secret, billed.** When set, message text (up to `AI_MAX_INPUT_CHARS`) is sent to the provider. Unset: analysis is fully offline |
-| `AI_MAX_CALLS_PER_MINUTE` | `30` | All clients together, per worker process; 0 = no cap |
-| `AI_MAX_CALLS_PER_DAY` | `1000` | All clients together, per worker process; 0 = no cap. Over the cap the rule-based result is returned with a notice |
+| `AI_MAX_CALLS_PER_MINUTE` | `30` | All clients together; 0 = no cap |
+| `AI_MAX_CALLS_PER_DAY` | `1000` | All clients together, per UTC day; 0 = no cap. Over the cap the rule-based result is returned with a notice |
+| `AI_MAX_CALLS_PER_USER_PER_DAY` | `100` | Per signed-in account (per client network without sign-in), per UTC day; 0 = no cap |
 | `AI_MAX_INPUT_CHARS` | `20000` | Characters sent per call |
 
-The caps are per process: the real ceiling is the value × `WEB_CONCURRENCY`
-× instances. Set a spending limit in the provider's console as well.
+One call reserves one unit of all three budgets at once, or none. With the
+`database` rate-limit backend the budgets are shared by every process and
+instance; with `memory` they multiply by `WEB_CONCURRENCY` × instances. If the
+budget cannot be checked, no AI call is made. The provider client never
+retries (`max_retries=0`), so one unit is at most one billed call. Set a
+spending limit in the provider's console as well (docs/SCALABILITY.md).
 
 ## 8. Build time and tooling
 

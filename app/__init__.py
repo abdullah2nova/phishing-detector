@@ -11,7 +11,7 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.utils import import_string
 
 from app.auth import init_auth
-from app.security import init_request_security
+from app.security import init_request_security, init_user_limits
 from app.services.history_service import create_history_store
 from app.utils.errors import AppError
 
@@ -79,6 +79,7 @@ def create_app(config_object: str | object | None = None) -> Flask:
     })
     init_request_security(app)
     init_auth(app)
+    init_user_limits(app)
     _trust_proxy_headers(app)
     _register_blueprints(app)
     _register_error_handlers(app)

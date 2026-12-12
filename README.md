@@ -722,7 +722,7 @@ Recommendations:
 - ⚠️ History keeps **full message text** (in process memory, or in PostgreSQL when configured) when `STORE_ANALYSIS_HISTORY` is on (the development default). With sign-in enabled, each user sees only their own analyses. Without sign-in, history is unauthenticated: production refuses `ENABLE_HISTORY_ENDPOINTS` in that mode, and on any other shared deployment it should stay `false`. Database backups contain the same personal data.
 - ✅ Containers run as unprivileged users on read-only root filesystems with all capabilities dropped; images are pinned by digest and dependencies by hash. The production-like database accepts TLS connections only and the API verifies its certificate (`verify-full`)
 - ✅ CI scans the full Git history for secrets and audits Python and npm dependencies on every push
-- ⚠️ The rate limiters and the AI budget are per-process and key on the client address. Behind a reverse proxy, set `TRUSTED_PROXY_COUNT` to the number of proxies so the real client address is used; with several processes or instances, each one counts separately. The bundled nginx adds a per-IP baseline in front of the API.
+- ⚠️ With PostgreSQL, rate limits and the AI budget are shared by every process and instance (migration 0005); without a database they are per process. IP-level limits key on the client address (IPv6 per /64): behind a reverse proxy, set `TRUSTED_PROXY_COUNT` to the number of proxies so the real client address is used. The bundled nginx adds a per-IP baseline in front of the API.
 
 ## Contributing
 

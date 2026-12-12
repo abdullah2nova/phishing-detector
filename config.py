@@ -127,6 +127,8 @@ def _get_choice(name: str, choices: tuple[str, ...], default: str | None = None)
 # --- Database -------------------------------------------------------------
 
 HISTORY_BACKENDS = ("memory", "database")
+RATE_LIMIT_BACKENDS = ("memory", "database")
+RATE_LIMIT_FAILURE_MODES = ("closed", "local")
 SSL_MODES = ("disable", "allow", "prefer", "require", "verify-ca", "verify-full")
 # libpq modes that may start or fall back to an unencrypted connection. "prefer"
 # (libpq's default) silently continues in clear text if TLS is unavailable, and an
@@ -335,12 +337,25 @@ class BaseConfig:
     MAX_MESSAGE_LENGTH = _get_int("MAX_MESSAGE_LENGTH", 100_000, minimum=1)
     MAX_URL_LENGTH = _get_int("MAX_URL_LENGTH", 8_192, minimum=1)
     REQUEST_TIMEOUT = _get_float("REQUEST_TIMEOUT", 10.0, minimum=0.1)
+    # Analysis requests per minute per client network (IPv4 address or IPv6 /64)
+    # and per signed-in account; 0 disables a limit. See app/limits.py.
     RATE_LIMIT = _get_int("RATE_LIMIT", 60, minimum=0)
+    USER_RATE_LIMIT = _get_int("USER_RATE_LIMIT", 30, minimum=0)
+    # Where counters live: "database" (shared by every process and instance;
+    # the default with PostgreSQL) or "memory" (per process).
+    RATE_LIMIT_BACKEND = _get_choice("RATE_LIMIT_BACKEND", RATE_LIMIT_BACKENDS)
+    # When the database cannot be asked: "closed" answers 503 (production
+    # default), "local" falls back to per-process counters (logged as an
+    # error each time). The AI budget always fails closed.
+    RATE_LIMIT_FAILURE_MODE = _get_choice("RATE_LIMIT_FAILURE_MODE", RATE_LIMIT_FAILURE_MODES)
     # Optional AI layer (ANTHROPIC_API_KEY): one shared, billed account for all
-    # clients, so these cap every client together, per process (0 = no cap).
-    # Only the first AI_MAX_INPUT_CHARS characters of a message are sent.
+    # clients. The first two cap every client together, the third each account
+    # (or client network without sign-in); 0 = no cap. Shared by every process
+    # with the database backend. Only the first AI_MAX_INPUT_CHARS characters
+    # of a message are sent.
     AI_MAX_CALLS_PER_MINUTE = _get_int("AI_MAX_CALLS_PER_MINUTE", 30, minimum=0)
     AI_MAX_CALLS_PER_DAY = _get_int("AI_MAX_CALLS_PER_DAY", 1_000, minimum=0)
+    AI_MAX_CALLS_PER_USER_PER_DAY = _get_int("AI_MAX_CALLS_PER_USER_PER_DAY", 100, minimum=0)
     AI_MAX_INPUT_CHARS = _get_int("AI_MAX_INPUT_CHARS", 20_000, minimum=1)
     CORS_ORIGINS = _get_origins()
     HSTS_ENABLED = _get_bool("HSTS_ENABLED", False)
@@ -464,6 +479,8 @@ class BaseConfig:
             raise RuntimeError("HISTORY_BACKEND=database requires DATABASE_URL to be set.")
         if cls.DB_SSLMODE is not None and cls.DB_SSLMODE not in SSL_MODES:
             raise RuntimeError(f"DB_SSLMODE must be one of: {', '.join(SSL_MODES)}.")
+        if cls.RATE_LIMIT_BACKEND == "database" and backend != "database":
+            raise RuntimeError("RATE_LIMIT_BACKEND=database requires the PostgreSQL backend (DATABASE_URL).")
         cls._validate_identity_key()
         cls._validate_identity(backend)
 
@@ -512,6 +529,7 @@ class DevelopmentConfig(BaseConfig):
     ENVIRONMENT = "development"
     DEBUG = _get_bool("FLASK_DEBUG", False)
     RATE_LIMIT = _get_int("RATE_LIMIT", 0, minimum=0)
+    USER_RATE_LIMIT = _get_int("USER_RATE_LIMIT", 0, minimum=0)
     STORE_ANALYSIS_HISTORY = _get_bool("STORE_ANALYSIS_HISTORY", True)
     ENABLE_HISTORY_ENDPOINTS = _get_bool("ENABLE_HISTORY_ENDPOINTS", True)
 
@@ -524,8 +542,12 @@ class TestingConfig(BaseConfig):
     ENVIRONMENT = "testing"
     TESTING = True
     RATE_LIMIT = 0
+    USER_RATE_LIMIT = 0
+    RATE_LIMIT_BACKEND = None
+    RATE_LIMIT_FAILURE_MODE = None
     AI_MAX_CALLS_PER_MINUTE = 30
     AI_MAX_CALLS_PER_DAY = 1_000
+    AI_MAX_CALLS_PER_USER_PER_DAY = 100
     AI_MAX_INPUT_CHARS = 20_000
     STORE_ANALYSIS_HISTORY = True
     ENABLE_HISTORY_ENDPOINTS = True

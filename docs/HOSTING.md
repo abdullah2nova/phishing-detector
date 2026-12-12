@@ -103,8 +103,9 @@ the time of purchase.
 **AI layer.** Cost per month ≈ calls × (input tokens × input price + output
 tokens × output price), at the current published price of the configured
 model (`claude-haiku-4-5-20251001`). The application's own ceiling is
-`AI_MAX_CALLS_PER_DAY` × `WEB_CONCURRENCY` × instances calls per day, each
-with at most `AI_MAX_INPUT_CHARS` characters of input. Set a monthly spend
+`AI_MAX_CALLS_PER_DAY` calls per UTC day for the whole service (shared through
+PostgreSQL, migration 0005), each with at most `AI_MAX_INPUT_CHARS` characters
+of input and 600 output tokens, and no automatic retries. Set a monthly spend
 limit in the provider's console as the hard cap, and leave the key unset
 unless sending message text to the provider is acceptable to your users.
 

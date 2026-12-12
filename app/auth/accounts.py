@@ -49,11 +49,12 @@ from app.auth.runtime import (
     issue_session_cookie,
     session_cookie_value,
 )
-from app.auth.sessions import IssuedSession, Principal, client_ip
+from app.auth.sessions import IssuedSession, Principal
 from app.auth.system_settings import registration_open
 from app.auth.tokens import looks_like_token, new_token, token_digest
 from app.db.account_models import AccountToken, User, UserSession
 from app.db.engine import Database
+from app.limits import client_network
 from app.utils.errors import AppError, StorageUnavailableError, ValidationError
 
 UNIQUE_VIOLATION = "23505"
@@ -109,8 +110,8 @@ def transaction(*, read_only: bool = False, database: Database | None = None) ->
 def throttle(scope: str, config_key: str) -> None:
     """Per-client-IP limit for one family of endpoints (429 when exceeded)."""
     limit = current_app.config.get(config_key, 0)
-    key = f"auth:{scope}:{client_ip(request) or 'unknown'}"
-    current_app.extensions["rate_limiter"].check(key, limit)
+    key = f"auth:{scope}:{client_network(request.remote_addr)}"
+    current_app.extensions["rate_limiter"].check(key, limit, request_id=getattr(g, "request_id", None))
 
 
 def _mail_allowed(purpose: str, email: str) -> bool:

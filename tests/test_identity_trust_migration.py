@@ -101,7 +101,7 @@ class TestIdentityTrustMigration(unittest.TestCase):
         pg.reset_schema()
 
     def test_upgrade_changes_no_row_and_existing_sessions_keep_working(self) -> None:
-        _upgrade("head")
+        _upgrade(AFTER)
         self.assertEqual(_version(), AFTER)
         self.assertEqual(pg.scalar(SNAPSHOT), self.before)
         self.assertEqual(pg.scalar("SELECT count(*) FROM phishguard_keys.identity_keys"), 0)
@@ -118,7 +118,7 @@ class TestIdentityTrustMigration(unittest.TestCase):
         self.assertIn("kept analysis", str(history["results"][0]))
 
     def test_every_new_object_belongs_to_the_table_owner_and_is_hardened(self) -> None:
-        _upgrade("head")
+        _upgrade(AFTER)
         owner = pg.scalar("SELECT tableowner FROM pg_tables WHERE tablename = 'users'")
         with pg.engine().connect() as connection:
             rows = connection.execute(text(
@@ -152,7 +152,7 @@ class TestIdentityTrustMigration(unittest.TestCase):
         self.assertNotRegex(acl, r"(^|,)=X")
 
     def test_downgrade_refuses_while_keys_are_installed(self) -> None:
-        _upgrade("head")
+        _upgrade(AFTER)
         pg.install_test_key()
         with patch.dict(os.environ, {"ALLOW_DESTRUCTIVE_DOWNGRADE": ""}):
             with self.assertRaises(RuntimeError) as caught:
@@ -164,7 +164,7 @@ class TestIdentityTrustMigration(unittest.TestCase):
         self.assertEqual(pg.scalar(SNAPSHOT), self.before)
 
     def test_a_deliberate_downgrade_restores_0003_exactly_and_the_pair_repeats(self) -> None:
-        _upgrade("head")
+        _upgrade(AFTER)
         pg.install_test_key()
         with patch.dict(os.environ, {"ALLOW_DESTRUCTIVE_DOWNGRADE": "1"}):
             _downgrade(BEFORE)
@@ -185,7 +185,7 @@ class TestIdentityTrustMigration(unittest.TestCase):
             self.assertTrue(pg.scalar("SELECT has_table_privilege(:r, 'user_sessions', 'DELETE')", r=RUNTIME_ROLE))
         self.assertEqual(pg.scalar(SNAPSHOT), self.before)
 
-        _upgrade("head")  # and up again
+        _upgrade(AFTER)  # and up again
         self.assertEqual(_version(), AFTER)
         self.assertEqual(pg.scalar(SNAPSHOT), self.before)
         if _role_exists():
@@ -194,7 +194,7 @@ class TestIdentityTrustMigration(unittest.TestCase):
                                        r=RUNTIME_ROLE))
 
     def test_downgrade_never_deletes_what_someone_else_put_in_the_schemas(self) -> None:
-        _upgrade("head")
+        _upgrade(AFTER)
         pg.execute("CREATE FUNCTION phishguard_auth.someone_elses() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$")
         with self.assertRaises(Exception) as caught:
             _downgrade(BEFORE)

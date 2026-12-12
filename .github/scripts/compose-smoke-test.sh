@@ -96,6 +96,13 @@ expect "analyze" "$(status_of /dev/null -b "$work/jar" -H "$json" -H "Origin: $b
 http -b "$work/jar" "$base/api/history" | jq -e '.total >= 1' >/dev/null || fail "analysis not in history"
 echo "ok: history holds the analysis"
 
+step "Shared rate limits (migration 0005)"
+dc logs api 2>&1 | grep -q '"rate_limit_backend_selected", "reason": "database failure_mode=closed"' \
+    || fail "the API is not using the shared database limiter in fail-closed mode"
+counters="$(dc exec -T postgres psql -U postgres -d phishguard -Atc 'select count(*) from phishguard_limits.counters' | tr -d '\r')"
+[ "$counters" -ge 2 ] || fail "expected shared counters for the analysis (IP and account), found $counters"
+echo "ok: $counters shared counters, database backend, fail closed"
+
 step "Proxy rate limit (analysis zone)"
 limited=0
 i=0

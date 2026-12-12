@@ -42,7 +42,7 @@ Docker on every push (`.github/scripts/compose-smoke-test.sh`).
 |---|---|---|
 | 1. Roles and database (administrative user) | `psql … -v owner_password=… -v app_password=… -v create_test_db=off -f docker/postgres/initdb/phishguard-bootstrap.psql` | roles `phishguard_owner`, `phishguard_app`; database `phishguard` only. Re-running changes nothing |
 | 2. Check before migrating | `flask --app wsgi db status` | `schema: missing`, `transport: verified` |
-| 3. Schema (owner) | `flask --app wsgi db upgrade` | 0001 → 0004 in one transaction; `Database schema is at head.` |
+| 3. Schema (owner) | `flask --app wsgi db upgrade` | 0001 → 0005 in one transaction; `Database schema is at head.` |
 | 4. Identity key (owner) | `flask --app wsgi db identity-key install` | `Installed identity key '<id>'`. A second install with the same ID is refused |
 | 5. Administrator (owner) | `flask --app wsgi users create-admin --email … [--password-stdin]` | `Created administrator …` |
 | 6. Verify | `flask --app wsgi db status`; `GET /health/ready` | `schema: ok`, `row security: enforced`, `identity trust: enforced`; readiness 200 |
@@ -103,6 +103,11 @@ credential goes.
 **Rolling back:** roll back the application first. Downgrade the schema only
 when the migration's downgrade is non-destructive. The downgrades are guarded:
 
+- `flask db downgrade 0004_identity_trust` removes the shared rate-limit
+  counters (migration 0005). Nothing of value is lost, but until you upgrade
+  again the application cannot count limits in the database: set
+  `RATE_LIMIT_BACKEND=memory` for the old code path or roll the code back too.
+  It stops if someone added their own objects to `phishguard_limits`.
 - `flask db downgrade 0003_row_level_security` removes identity trust
   (migration 0004): unsigned contexts count again and the runtime role gets
   back write access to accounts, sessions and tokens. It deletes no account
@@ -304,13 +309,13 @@ still receive their results.
   | schema `phishguard_rls` | `USAGE`, and `EXECUTE` on its functions; nothing else | The policies' identity checks and organization-wide counts |
   | schema `phishguard_auth` | `USAGE`, `EXECUTE` on the 20 account functions (each demands a signed capability) | The only way to change identity data |
   | schema `phishguard_keys` | nothing | The identity key store |
+  | schema `phishguard_limits` | `USAGE`, `EXECUTE` on `take` and `purge_expired`; nothing on the `counters` table (since 0005) | Can add hits; cannot read, lower or reset a counter |
 
   Tables added later start with `SELECT` only for the runtime role.
 
-  Migrations `0002`, `0003` and `0004` apply these grants for
-  `DB_RUNTIME_ROLE`. If the role did not exist then, apply the
-  `RUNTIME_GRANTS` statements from those three files by hand, in order, once
-  it does.
+  Migrations `0002` to `0005` apply these grants for
+  `DB_RUNTIME_ROLE`. If the role did not exist then, apply the grant
+  statements from those files by hand, in order, once it does.
 - **Row-level security and identity trust posture:** `flask db status` must
   show `row security: enforced` and `identity trust: enforced`. In
   production `/health/ready` fails otherwise. Never grant the runtime role
