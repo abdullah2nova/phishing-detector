@@ -204,4 +204,3 @@ def metrics_route():
     response = Response(generate_latest(_registry()), mimetype=CONTENT_TYPE_LATEST)
     response.headers["Cache-Control"] = "no-store"
     return response
-
