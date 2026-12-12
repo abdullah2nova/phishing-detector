@@ -14,12 +14,22 @@ migration 0004), together with a third: a web request only gets there as a
 verified, *currently* active administrator. The checks below run first so
 the usual case gets the usual message; the database has the last word.
 Operators (the CLI, connected as the schema owner) act as nobody.
+
+Demotion and suspension lock the target row, then every active admin row.
+When two administrators act on each other at the same moment, each can hold
+its target while waiting for the other's: PostgreSQL breaks that cycle by
+aborting one transaction (deadlock_detected). As PostgreSQL recommends, the
+aborted operation runs again (``_retry_lock_conflicts``); it then sees the
+winner's committed change and gets the ordinary answer (409 for the last
+administrator, 403 for an actor who is no longer one) instead of a 503.
 """
 
 from __future__ import annotations
 
+import functools
+import logging
 import uuid
-from typing import Any
+from typing import Any, Callable, TypeVar
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, aliased
@@ -33,7 +43,43 @@ from app.auth.runtime import auth_runtime
 from app.db.account_models import USER_STATUSES, AuditEvent, User, UserSession
 from app.db.engine import Database
 from app.db.history_repository import escape_like
-from app.utils.errors import ValidationError
+from app.utils.errors import StorageUnavailableError, ValidationError
+
+logger = logging.getLogger(__name__)
+
+# deadlock_detected and serialization_failure: the transaction was rolled
+# back whole and may simply run again.
+RETRYABLE_SQLSTATES = frozenset({"40P01", "40001"})
+MAX_ATTEMPTS = 3
+
+_Operation = TypeVar("_Operation", bound=Callable[..., Any])
+
+
+def _sqlstate(exc: BaseException | None) -> str | None:
+    while exc is not None:
+        state = getattr(getattr(exc, "orig", None), "sqlstate", None)
+        if state:
+            return state
+        exc = exc.__cause__
+    return None
+
+
+def _retry_lock_conflicts(operation: _Operation) -> _Operation:
+    """Run ``operation`` again (up to MAX_ATTEMPTS in all) when PostgreSQL aborted it as a lock-cycle victim."""
+
+    @functools.wraps(operation)
+    def run(*args: Any, **kwargs: Any) -> Any:
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            try:
+                return operation(*args, **kwargs)
+            except StorageUnavailableError as exc:
+                state = _sqlstate(exc)
+                if state not in RETRYABLE_SQLSTATES or attempt == MAX_ATTEMPTS:
+                    raise
+                logger.warning("transaction_retried", extra={"sqlstate": state, "reason": operation.__name__})
+        raise AssertionError("unreachable")
+
+    return run  # type: ignore[return-value]
 
 
 def _user_view(user: User, *, active_sessions: int) -> dict[str, Any]:
@@ -123,6 +169,7 @@ def _count_active(session: Session, user_id: uuid.UUID) -> int:
     return auth_runtime().sessions.count_active(session, user_id)
 
 
+@_retry_lock_conflicts
 def change_role(
     actor_id: uuid.UUID | None, user_id: uuid.UUID, role: object, *, via: str = "api",
     database: Database | None = None,
@@ -140,6 +187,7 @@ def change_role(
         return _user_view(_target(session, user_id), active_sessions=_count_active(session, user_id))
 
 
+@_retry_lock_conflicts
 def suspend_user(
     actor_id: uuid.UUID | None, user_id: uuid.UUID, *, via: str = "api", database: Database | None = None,
 ) -> dict[str, Any]:

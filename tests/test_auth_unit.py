@@ -453,3 +453,70 @@ class TestMigrationRuntimeRole(unittest.TestCase):
         for value in ("App", "app; DROP TABLE users", 'app"', "1app"):
             with self.subTest(value=value), self.assertRaises(RuntimeError):
                 self._role_with(value)
+
+
+class TestLockConflictRetry(unittest.TestCase):
+    """Admin operations re-run when PostgreSQL aborted them to break a lock cycle."""
+
+    @staticmethod
+    def storage_error(sqlstate: str | None) -> Exception:
+        from sqlalchemy.exc import DBAPIError
+
+        from app.utils.errors import StorageUnavailableError
+
+        class DriverError(Exception):
+            pass
+
+        driver_error = DriverError("driver error")
+        driver_error.sqlstate = sqlstate  # type: ignore[attr-defined]
+        wrapped = DBAPIError("SELECT 1", {}, driver_error)
+        error = StorageUnavailableError("Account storage is temporarily unavailable.")
+        error.__cause__ = wrapped
+        return error
+
+    def operation(self, *failures: Exception):
+        from app.auth.admin import _retry_lock_conflicts
+
+        calls: list[tuple[tuple, dict]] = []
+        queue = list(failures)
+
+        @_retry_lock_conflicts
+        def admin_operation(*args, **kwargs):
+            calls.append((args, kwargs))
+            if queue:
+                raise queue.pop(0)
+            return "done"
+
+        return admin_operation, calls
+
+    def test_deadlock_and_serialization_victims_run_again(self) -> None:
+        for sqlstate in ("40P01", "40001"):
+            with self.subTest(sqlstate=sqlstate):
+                operation, calls = self.operation(self.storage_error(sqlstate))
+                self.assertEqual(operation("actor", "target", via="api"), "done")
+                self.assertEqual(calls, [(("actor", "target"), {"via": "api"})] * 2)
+
+    def test_gives_up_after_three_attempts(self) -> None:
+        from app.utils.errors import StorageUnavailableError
+
+        operation, calls = self.operation(*(self.storage_error("40P01") for _ in range(3)))
+        with self.assertRaises(StorageUnavailableError):
+            operation()
+        self.assertEqual(len(calls), 3)
+
+    def test_other_storage_errors_are_not_retried(self) -> None:
+        from app.utils.errors import StorageUnavailableError
+
+        for sqlstate in ("08006", "42501", None):
+            with self.subTest(sqlstate=sqlstate):
+                operation, calls = self.operation(self.storage_error(sqlstate))
+                with self.assertRaises(StorageUnavailableError):
+                    operation()
+                self.assertEqual(len(calls), 1)
+
+    def test_demotion_and_suspension_are_retried(self) -> None:
+        from app.auth import admin
+
+        for function in (admin.change_role, admin.suspend_user):
+            with self.subTest(function=function.__name__):
+                self.assertTrue(hasattr(function, "__wrapped__"))

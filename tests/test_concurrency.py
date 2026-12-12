@@ -6,7 +6,9 @@ invariant that would break under a lost update or a check-then-act race:
 
 * a password-reset link works exactly once;
 * lockout counts every failure (no lost increments);
-* two administrators demoting or suspending each other leave one standing;
+* two administrators demoting or suspending each other leave one standing,
+  and the one PostgreSQL aborts to break a lock cycle is retried, not
+  answered with a 503;
 * concurrent role changes form one consistent, audited sequence;
 * a session revoked from several places is revoked once;
 * a duplicate registration race yields one account and no server error.
@@ -32,6 +34,8 @@ from unittest.mock import patch
 
 import pg_support as pg
 from pg_support import OTHER_PASSWORD, PASSWORD, AuthTestConfig, IdentityTestCase, requires_postgres
+
+from sqlalchemy import text
 
 from app.auth import admin as admin_module
 
@@ -91,6 +95,23 @@ def slowed(target: object, attribute: str, seconds: float = 0.3) -> Iterator[Non
 
     with patch.object(target, attribute, slow):
         yield
+
+
+def wait_for_lock_waiters(count: int, timeout: float = 15.0) -> None:
+    """Block until ``count`` backends are queued on a lock (pg_locks is visible to every role)."""
+    deadline = time.monotonic() + timeout
+    while pg.scalar("SELECT count(*) FROM pg_locks WHERE NOT granted") < count:
+        if time.monotonic() > deadline:
+            raise AssertionError(f"expected {count} lock waiter(s)")
+        time.sleep(0.02)
+
+
+def deadlocks_detected() -> int:
+    """pg_stat_database's deadlock counter for this database (statistics are flushed lazily)."""
+    with pg.engine().connect() as connection:
+        connection.execute(text("SELECT pg_stat_clear_snapshot()"))
+        return connection.execute(
+            text("SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()")).scalar()
 
 
 def audit_count(action: str) -> int:
@@ -200,6 +221,52 @@ class TestConcurrentSecurityOperations(IdentityTestCase):
                 self.assertTrue(set(statuses) <= {200, 401, 403, 409}, statuses)
                 self.assertEqual(
                     pg.scalar("SELECT count(*) FROM users WHERE role = 'admin' AND status = 'active'"), 1)
+
+    def test_a_deadlock_between_two_administrators_is_retried_not_reported_as_an_outage(self) -> None:
+        """Force the lock cycle instead of hoping the scheduler produces it.
+
+        A blocker holds first's row. Second (demoting first) queues on it as
+        its target; then first (demoting second) locks second's row and queues
+        on first's row inside keep_one_admin. When the blocker lets go, second
+        gets first's row and needs second's, held by first, which waits for
+        first's: PostgreSQL aborts one of them (deadlock_detected).
+        """
+        first = self.user("first@example.com", role="admin")
+        second = self.user("second@example.com", role="admin")
+        first_id, second_id = self.user_id("first@example.com"), self.user_id("second@example.com")
+        deadlocks_before = deadlocks_detected()
+        responses: dict[str, object] = {}
+
+        def demote(name: str, browser, target_id: str) -> None:
+            responses[name] = browser.put(f"/api/admin/users/{target_id}/role", {"role": "user"})
+
+        blocker = pg.engine().connect()
+        try:
+            transaction = blocker.begin()
+            blocker.execute(text("SELECT 1 FROM users WHERE id = :id FOR UPDATE"), {"id": first_id})
+            by_second = threading.Thread(target=demote, args=("second", second, first_id))
+            by_second.start()
+            wait_for_lock_waiters(1)
+            by_first = threading.Thread(target=demote, args=("first", first, second_id))
+            by_first.start()
+            wait_for_lock_waiters(2)
+            transaction.commit()
+        finally:
+            blocker.close()
+        by_second.join(timeout=60)
+        by_first.join(timeout=60)
+
+        statuses = sorted(response.status_code for response in responses.values())
+        self.assertEqual(len(statuses), 2)
+        self.assertEqual(statuses.count(200), 1, statuses)
+        self.assertTrue(set(statuses) <= {200, 403, 409}, statuses)
+        self.assertEqual(pg.scalar("SELECT count(*) FROM users WHERE role = 'admin' AND status = 'active'"), 1)
+        self.assertEqual(audit_count("user.role_changed"), 1)
+        # The scenario really produced a deadlock (otherwise this test proves nothing).
+        deadline = time.monotonic() + 10
+        while deadlocks_detected() == deadlocks_before and time.monotonic() < deadline:
+            time.sleep(0.2)
+        self.assertGreater(deadlocks_detected(), deadlocks_before)
 
     def test_concurrent_role_changes_form_one_consistent_audited_sequence(self) -> None:
         self.user("boss@example.com", role="admin")
