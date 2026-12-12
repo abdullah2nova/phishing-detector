@@ -102,7 +102,7 @@ The phase asked whether fixed windows should be replaced. The evidence:
 |---|---|---|---|---|
 | Boundary burst | up to 2 × limit (measured: 5 + 5 within 0.5 s for a limit of 5) | about 1 × limit (approximation) | the configured burst, then the refill rate | none |
 | Rows and writes per call | one row per bucket, one update | one row (two counts), one update | one row (a timestamp), one update | one row per request |
-| Lock contention on a shared bucket | serialises on the row (§ 6.4 of PERFORMANCE.md) | same | same | same plus more rows |
+| Lock contention on a shared bucket | serialises on the row (§ 6.5 of PERFORMANCE.md) | same | same | same plus more rows |
 | Atomic multi-bucket, all or none | yes (one function) | possible, more SQL | possible, more SQL | expensive |
 | Daily AI budget semantics | an exact cap per UTC day | approximate | continuous refill: no calendar-day cap | exact |
 | Operational complexity | lowest; one function, tested | moderate (new migration, new tests) | moderate; limits become rate + burst | high (table grows with traffic) |
@@ -124,7 +124,7 @@ limit), the next step is a sliding-window counter inside the same function:
 same row, same locking, two counts instead of one. A token bucket fits
 request limits but not a calendar-day spending cap.
 
-**Contention (measured, PERFORMANCE.md § 6.4):** a bucket shared by every
+**Contention (measured, PERFORMANCE.md § 6.5):** a bucket shared by every
 caller serialises them. In this application that happens only for the two
 global AI-budget rows, which every analysis reserves, even after the minute
 budget is spent. At 16 concurrent callers on one row, the p99 of `take()` was
@@ -172,7 +172,7 @@ connection budget with the formula above instead.
 
 Tested 2026-12-12 with PgBouncer 1.26.1 (PostgreSQL project apt repository)
 in front of PostgreSQL 17, in an isolated CI job
-(`.github/workflows/pgbouncer.yml`, run 49013614133): a throwaway server,
+(`.github/workflows/pgbouncer.yml`, runs 49013614133 and 49017417961): a throwaway server,
 throwaway credentials, the runtime role through the pooler, the owner
 direct. The job runs `tests/pooler_compat.py` and the whole PostgreSQL
 suite through the pooler.
@@ -185,7 +185,7 @@ suite through the pooler.
 | Transaction-local identity (`set_config(…, true)`) | ends with the transaction; never reached another client | same | Holds |
 | Session-level value set by one client of the runtime role | **visible to other clients** (10 of 10 fresh connections) | reset (`DISCARD ALL`), 0 of 10 | The application never sets these at session level and binds all four values in every transaction, so planted values granted nothing (verified). But "nothing outlives a transaction on a connection" no longer holds: two `TestConnectionPooling` tests fail by construction |
 | Signature binding (backend PID, transaction start) | constant within every transaction | same | Holds: signed contexts and capabilities verified |
-| Row-level security, identity trust, shared limits | **whole suite passed** (541 tests; only the 3 tests above failed) | to be confirmed by the job with an adequate pool | Holds |
+| Row-level security, identity trust, shared limits | **whole suite passed**: 541 tests with only the 3 tests above failing; then 543 of 543 with those 3 deselected | whole suite passed (545 of 545, only the statement-timeout test deselected) with a server pool of 60 | Holds |
 | Client that disappears mid-transaction | locks released in 0.01–0.02 s | same | Holds |
 | `pg_stat_ssl` transport probe (`flask db status`, readiness) | describes the pooler-to-PostgreSQL connection | same | **`transport: verified` no longer proves the application's own connection is encrypted** |
 | Server pool smaller than the application's connections | shared | **clients wait** (`query_wait_timeout`); the suite stalled with 3 | Session pooling saves no connections |

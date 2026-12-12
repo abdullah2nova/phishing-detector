@@ -19,7 +19,7 @@ Related: [SCALABILITY.md](SCALABILITY.md) (shared limits, connections),
 - the team already maintains Python.
 
 k6 generates more load per CPU. That has not been the limit so far: in the
-saturation run below, Locust used under 70 % of one CPU while the API
+saturation runs below, Locust used at most 84 % of one CPU while the API
 was saturated.
 
 ## 2. Setup
@@ -324,7 +324,37 @@ What these show (measured on this runner, not capacity figures):
 - **Saturation:** the run stayed inside one window, and exactly 60 requests
   got through.
 
-### 6.4 `take()` contention, local microbenchmark (2026-12-12)
+### 6.4 Repeat after migration 0006: CI run 49017417900 (commit `fc5e5df`, 2026-12-12)
+
+The same ten jobs after the limiter fix and the release-version change. All
+passed. Single runs again; compare with § 6.3 for run-to-run variation.
+
+| Profile / fault | Requests | req/s | p50 | p95 | p99 | max | 5xx | AI calls / budget |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| normal | 1 105 | 6.13 | 12 ms | 320 ms | 330 ms | 366 ms | 0 | 103 / 120 |
+| ramp | 4 588 | 15.27 | 15 ms | 98 ms | 330 ms | 464 ms | 0 | 151 / 180 |
+| spike | 2 232 | 12.39 | 13 ms | 1 800 ms | 3 200 ms | 3 739 ms | 0 | 105 / 120 |
+| sustained (15 min) | 10 906 | 12.12 | 12 ms | 95 ms | 330 ms | 381 ms | 0 | 471 / 480 |
+| saturation | 14 174 | 471.67 | 9 ms | 15 ms | 35 ms | 977 ms | 0 | — |
+| fault / none | 493 | 4.93 | 16 ms | 330 ms | 350 ms | 388 ms | 0 | 76 / 90 |
+| normal / db-latency | 981 | 5.44 | 440 ms | 830 ms | 870 ms | 989 ms | 0 | 91 / 150 |
+| fault / db-partition | 380 | 3.80 | 14 ms | 7 500 ms | 19 000 ms | 22 671 ms | 23 | 74 / 90 |
+| fault / db-pause | 368 | 3.68 | 13 ms | 5 000 ms | 29 981 ms | 29 981 ms | 7 | 58 / 90 |
+| fault / db-stop | 487 | 4.88 | 13 ms | 330 ms | 340 ms | 372 ms | 131 | 71 / 90 |
+
+- **Saturation** crossed a minute boundary this time: 120 requests got
+  through (two windows of 60), the accepted R1 behaviour and no more; the
+  other 14 049 were refused, and the API's and Locust's counts agree.
+- **Fault recovery** matched § 6.3: partition, first error after 7.5 s,
+  ready again 0.7 s after the end; pause, slowest request 30.0 s, back at
+  once; stop, first error after 0.1 s, first success 0.2 s and ready 0.3 s
+  after PostgreSQL was back.
+- **Spike** was slightly better (p95 1.8 s against 2.0 s; registration p50
+  1.9 s against 2.3 s); the API peaked at 3.4 cores and 637 MiB.
+- The CI smoke-test saturation run of the same commit answered 668
+  requests/s with exactly 60 allowed.
+
+### 6.5 `take()` contention, local microbenchmark (2026-12-12)
 
 A Windows laptop with PostgreSQL 17 on the same machine, calling
 `PostgresRateLimiter.take()` from N threads for 4 s (one connection each,
@@ -345,9 +375,10 @@ not limit any CI run (PostgreSQL stayed under a third of a core), but it is
 the first thing to revisit if analysis traffic grows by an order of
 magnitude ([SCALABILITY.md](SCALABILITY.md) § 5).
 
-### 6.5 Not yet measured
+### 6.6 Not yet measured
 
 - Any run against the intended production platform or a managed database.
 - Several API instances behind one load balancer.
-- Repeated runs to give medians: each profile above ran once, and shared
-  runners vary by about 25 % between runs (§ 6.2).
+- Medians over several runs: each profile has run twice (§§ 6.3–6.4), and
+  shared runners vary by up to about 40 % between runs (saturation
+  throughput 472–668 requests/s on the same code).
