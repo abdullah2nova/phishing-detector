@@ -43,6 +43,11 @@ htmlcov/
 # Environment variables
 .env.local
 .env.*.local
+# Production-like compose settings (secrets); only the .example is committed
+.env.production
+
+# Local test CA and server key from docker/tls/generate-local-certs.sh
+docker/tls/local/
 
 # OS
 Thumbs.db

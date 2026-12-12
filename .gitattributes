@@ -1,3 +1,6 @@
 # Shell scripts run inside Linux containers: always check them out with LF.
 *.sh text eol=lf
 docker/postgres/initdb/* text eol=lf
+# Read by tools inside Linux containers (PostgreSQL, nginx): LF everywhere.
+docker/** text eol=lf
+frontend/nginx/** text eol=lf

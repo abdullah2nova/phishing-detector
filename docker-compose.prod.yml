@@ -1,0 +1,195 @@
+# Production-like local stack for Phishing Guard. NOT a hosting setup: it runs
+# on one machine and publishes the console on 127.0.0.1:8080 only.
+#
+#   docker-compose.yml       development: PostgreSQL (+ optional pgAdmin) only;
+#                            the API and console run from source (flask run,
+#                            npm run dev).
+#   docker-compose.prod.yml  this file: the production images (Gunicorn API,
+#                            nginx console), PostgreSQL with TLS-only
+#                            connections, separate owner and runtime roles,
+#                            APP_ENV=production with every production check on.
+#
+# First run (docs/DEPLOYMENT.md walks through each step):
+#   sh docker/tls/generate-local-certs.sh                       # local test CA
+#   cp .env.production.example .env.production                  # then fill it in
+#   docker compose -f docker-compose.prod.yml --env-file .env.production build
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d postgres
+#   docker compose -f docker-compose.prod.yml --env-file .env.production --profile ops \
+#       run --rm migrate flask --app wsgi db upgrade
+#   docker compose -f docker-compose.prod.yml --env-file .env.production --profile ops \
+#       run --rm migrate flask --app wsgi db identity-key install
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d
+#   docker compose -f docker-compose.prod.yml --env-file .env.production --profile ops \
+#       run --rm migrate flask --app wsgi users create-admin --email you@example.com
+#
+# Secrets come only from the git-ignored .env.production; Compose refuses to
+# start while a required value is missing (there are no default passwords).
+# The API container never receives the owner or superuser password: only the
+# one-off `migrate` container does.
+
+name: phishguard-prod
+
+x-api-image: &api-image
+  image: phishguard-api:local
+  build:
+    context: .
+
+# Application settings shared by the API and the operator container.
+x-app-environment: &app-environment
+  APP_ENV: production
+  # verify-full: TLS, and the server certificate must name the host "postgres"
+  # and chain to the CA mounted below.
+  DB_SSLMODE: verify-full
+  DATABASE_URL: "postgresql://phishguard_app:${PHISHGUARD_APP_PASSWORD:?Set PHISHGUARD_APP_PASSWORD in .env.production}@postgres:5432/phishguard?sslrootcert=/run/phishguard/ca.crt"
+  SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env.production}
+  DB_IDENTITY_KEY: ${DB_IDENTITY_KEY:?Set DB_IDENTITY_KEY in .env.production}
+  DB_IDENTITY_KEY_ID: ${DB_IDENTITY_KEY_ID:-k1}
+  STORE_ANALYSIS_HISTORY: ${STORE_ANALYSIS_HISTORY:-true}
+  ENABLE_HISTORY_ENDPOINTS: ${ENABLE_HISTORY_ENDPOINTS:-true}
+  HISTORY_RETENTION_DAYS: ${HISTORY_RETENTION_DAYS:-0}
+  REGISTRATION_OPEN: ${REGISTRATION_OPEN:-false}
+  REQUIRE_EMAIL_VERIFICATION: ${REQUIRE_EMAIL_VERIFICATION:-false}
+  EMAIL_PROVIDER: ${EMAIL_PROVIDER:-none}
+  EMAIL_FROM: ${EMAIL_FROM:-}
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USERNAME: ${SMTP_USERNAME:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+  RATE_LIMIT: ${RATE_LIMIT:-60}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  AI_MAX_CALLS_PER_MINUTE: ${AI_MAX_CALLS_PER_MINUTE:-30}
+  AI_MAX_CALLS_PER_DAY: ${AI_MAX_CALLS_PER_DAY:-1000}
+  AI_MAX_INPUT_CHARS: ${AI_MAX_INPUT_CHARS:-20000}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+
+x-hardening: &hardening
+  read_only: true
+  tmpfs:
+    - /tmp:size=16m,mode=1777
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  postgres:
+    image: postgres:17-trixie@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.production}
+      PHISHGUARD_OWNER_PASSWORD: ${PHISHGUARD_OWNER_PASSWORD:?Set PHISHGUARD_OWNER_PASSWORD in .env.production}
+      PHISHGUARD_APP_PASSWORD: ${PHISHGUARD_APP_PASSWORD:?Set PHISHGUARD_APP_PASSWORD in .env.production}
+      # No phishguard_test database on a production-like server.
+      PHISHGUARD_CREATE_TEST_DB: "off"
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale-provider=builtin --builtin-locale=C.UTF-8 --locale=C"
+    # The server key must belong to the postgres user with mode 0600, which a
+    # bind mount cannot guarantee: copy it in, then start the stock entrypoint.
+    # Every TCP connection must use TLS (pg_hba.prod.conf).
+    entrypoint: ["bash", "-c"]
+    command:
+      - >-
+        install -d -m 0700 -o postgres -g postgres /var/lib/postgresql/tls &&
+        install -m 0600 -o postgres -g postgres /tls/server.key /var/lib/postgresql/tls/server.key &&
+        install -m 0644 -o postgres -g postgres /tls/server.crt /var/lib/postgresql/tls/server.crt &&
+        exec docker-entrypoint.sh postgres
+        -c ssl=on
+        -c ssl_cert_file=/var/lib/postgresql/tls/server.crt
+        -c ssl_key_file=/var/lib/postgresql/tls/server.key
+        -c ssl_min_protocol_version=TLSv1.2
+        -c hba_file=/etc/postgresql/pg_hba.conf
+        -c password_encryption=scram-sha-256
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/initdb:/docker-entrypoint-initdb.d:ro
+      - ./docker/postgres/pg_hba.prod.conf:/etc/postgresql/pg_hba.conf:ro
+      - ./docker/tls/local/server.crt:/tls/server.crt:ro
+      - ./docker/tls/local/server.key:/tls/server.key:ro
+    networks: [db]
+    # No published port: only the API and operator containers reach it.
+    # TCP probe: the image's temporary init server listens on the socket only,
+    # so this stays unhealthy until initialization has finished.
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
+    shm_size: 128m
+    stop_grace_period: 60s
+
+  api:
+    <<: [*api-image, *hardening]
+    restart: unless-stopped
+    environment:
+      <<: *app-environment
+      # Exactly one proxy (the web service) sits in front of the API.
+      TRUSTED_PROXY_COUNT: "1"
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
+      GUNICORN_THREADS: ${GUNICORN_THREADS:-4}
+    volumes:
+      - ./docker/tls/local/ca.crt:/run/phishguard/ca.crt:ro
+    networks: [db, edge]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    init: true
+    stop_grace_period: 30s
+    # Argon2id hashes take 64 MiB each by default (ARGON2_MEMORY_COST_KIB):
+    # size this for WEB_CONCURRENCY x GUNICORN_THREADS concurrent sign-ins.
+    mem_limit: 1g
+    pids_limit: 256
+
+  web:
+    image: phishguard-web:local
+    build:
+      context: ./frontend
+      args:
+        # Empty: the console calls the API on its own origin through nginx.
+        VITE_API_BASE_URL: ""
+    restart: unless-stopped
+    ports:
+      # Put a TLS-terminating proxy in front for anything beyond this machine.
+      - "127.0.0.1:${WEB_PORT:-8080}:8080"
+    networks: [edge]
+    depends_on:
+      api:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    pids_limit: 64
+
+  # One-off operator commands with the schema owner's credentials:
+  # migrations, identity keys, administrator accounts (profile "ops", never
+  # started by a plain `up`).
+  migrate:
+    <<: [*api-image, *hardening]
+    profiles: ["ops"]
+    environment:
+      <<: *app-environment
+      MIGRATION_DATABASE_URL: "postgresql://phishguard_owner:${PHISHGUARD_OWNER_PASSWORD:?Set PHISHGUARD_OWNER_PASSWORD in .env.production}@postgres:5432/phishguard?sslrootcert=/run/phishguard/ca.crt"
+    volumes:
+      - ./docker/tls/local/ca.crt:/run/phishguard/ca.crt:ro
+    networks: [db]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    init: true
+    command: ["flask", "--app", "wsgi", "db", "status"]
+
+networks:
+  # Database network: no route to the outside world.
+  db:
+    internal: true
+  # The console proxy and the API (which may call the AI provider).
+  edge: {}
+
+volumes:
+  pgdata:
