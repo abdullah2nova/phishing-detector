@@ -38,9 +38,15 @@ jobs:
 
       - name: Secret scan of the full history (gitleaks)
         run: |
-          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" \
+          report_dir="$RUNNER_TEMP/gitleaks"
+          mkdir -p "$report_dir"
+          status=0
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" -v "$report_dir:/report" \
             zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
-            git /repo --redact --no-banner --verbose
+            git /repo --redact --no-banner --exit-code 0 \
+            --report-format json --report-path /report/findings.json || status=$?
+          [ "$status" -eq 0 ] || { echo "::error title=gitleaks::gitleaks did not run (exit $status)"; exit "$status"; }
+          python3 .github/scripts/annotate.py gitleaks "$report_dir/findings.json"
 
   backend:
     name: Backend (pytest with PostgreSQL 17, migrations, pip-audit)
@@ -96,17 +102,11 @@ jobs:
 
       - name: Test suite (PostgreSQL tests must run, not skip)
         run: |
-          .venv/bin/python -m pytest -q -p no:cacheprovider -rs --junitxml="$RUNNER_TEMP/pytest.xml"
-          .venv/bin/python - "$RUNNER_TEMP/pytest.xml" <<'PY'
-          import sys
-          import xml.etree.ElementTree as ET
-          root = ET.parse(sys.argv[1]).getroot()
-          suites = [root] if root.tag == "testsuite" else list(root)
-          skipped = sum(int(s.get("skipped", 0)) for s in suites)
-          total = sum(int(s.get("tests", 0)) for s in suites)
-          print(f"{total} tests, {skipped} skipped")
-          sys.exit(1 if skipped else 0)
-          PY
+          status=0
+          .venv/bin/python -m pytest -q -p no:cacheprovider -rs --junitxml="$RUNNER_TEMP/pytest.xml" || status=$?
+          # Failures and skips become annotations; any of either fails the job.
+          .venv/bin/python .github/scripts/annotate.py junit "$RUNNER_TEMP/pytest.xml" || status=1
+          exit "$status"
 
       - name: Known vulnerabilities in the runtime lock (pip-audit)
         run: |
@@ -117,7 +117,9 @@ jobs:
 
       - name: PostgreSQL log on failure
         if: failure()
-        run: docker compose --env-file "$RUNNER_TEMP/postgres.env" logs postgres
+        run: |
+          docker compose --env-file "$RUNNER_TEMP/postgres.env" logs --no-color --tail 40 postgres 2>&1 \
+            | python3 .github/scripts/annotate.py logs "postgres log (last 40 lines)"
 
   frontend:
     name: Frontend (Vitest, tsc, ESLint, build, npm audit)
@@ -193,7 +195,13 @@ jobs:
 
       - name: Container logs on failure
         if: failure()
-        run: docker compose --env-file .env.production logs --no-color
+        run: |
+          docker compose --env-file .env.production ps --all 2>&1 \
+            | python3 .github/scripts/annotate.py logs "containers"
+          for service in postgres api web; do
+            docker compose --env-file .env.production logs --no-color --tail 40 "$service" 2>&1 \
+              | python3 .github/scripts/annotate.py logs "$service log (last 40 lines)"
+          done
 
       - name: Remove containers and volumes
         if: always()

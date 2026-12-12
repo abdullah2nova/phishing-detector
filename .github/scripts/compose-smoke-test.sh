@@ -12,15 +12,18 @@ admin_password_file="$1"
 port="${WEB_PORT:-8080}"
 base="http://localhost:$port"
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
 
 dc() { docker compose --env-file .env.production "$@"; }
 ops() { dc --profile ops run --rm -T migrate flask --app wsgi "$@"; }
 # localhost (not 127.0.0.1): curl keeps Secure cookies only for HTTPS or localhost.
 http() { curl --silent --show-error --resolve "localhost:$port:127.0.0.1" "$@"; }
 status_of() { http -o /dev/null -w '%{http_code}' "$@"; }
-step() { printf '\n== %s\n' "$*"; }
-fail() { echo "FAIL: $*" >&2; exit 1; }
+step() { current_step="$*"; printf '\n== %s\n' "$*"; }
+fail() { echo "FAIL: $*" >&2; echo "::error title=smoke test::$*" | tr -d '\r'; exit 1; }
+# Any other failing command: name the step it happened in.
+current_step="start"
+on_exit() { code=$?; rm -rf "$work"; [ "$code" -eq 0 ] || echo "::error title=smoke test::exit $code during: $current_step"; }
+trap on_exit EXIT
 expect() { [ "$2" = "$3" ] || fail "$1: expected $3, got $2"; echo "ok: $1 ($2)"; }
 
 step "PostgreSQL (TLS-only TCP, no published port)"
