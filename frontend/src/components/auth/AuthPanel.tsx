@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from 'react'
-import type { ApiError } from '../../services/api/errors'
+import { useI18n } from '../../i18n/i18n'
+import { localizeError, type ApiError } from '../../services/api/errors'
 import { Notice } from '../ui/Notice'
 
 interface AuthPanelProps {
@@ -31,16 +32,17 @@ export function AuthPanel({ title, description, children, footer }: AuthPanelPro
  * text; the request ID is added for server faults so they can be traced.
  */
 export function FormError({ error, children }: { error: ApiError | undefined; children?: ReactNode }) {
+  const i18n = useI18n()
   if (!error) return null
   const traceable = error.requestId && (error.kind !== 'http' || (error.status ?? 0) >= 500)
   return (
     <Notice tone="danger" role="alert">
-      {error.message}
+      {localizeError(error, i18n)}
       {traceable && (
         <>
           {' '}
           <span className="subtle">
-            Request ID <code>{error.requestId}</code>
+            {i18n.t('Request ID')} <code>{error.requestId}</code>
           </span>
         </>
       )}

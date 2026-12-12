@@ -9,8 +9,8 @@ import { Icon } from '../../components/ui/Icon'
 import { Notice } from '../../components/ui/Notice'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { useApiMutation } from '../../hooks/useApiMutation'
+import { countLabel, useI18n } from '../../i18n/i18n'
 import { changePassword } from '../../services/api/auth'
-import { plural } from '../../utils/plural'
 import { checkNewPassword, type NewPasswordErrors } from '../../utils/validation'
 
 interface PasswordChange {
@@ -20,6 +20,7 @@ interface PasswordChange {
 
 export function SecurityPage() {
   const auth = useAuth()
+  const { t } = useI18n()
   const minLength = auth.config?.password_min_length ?? 12
   const idleMinutes = auth.session?.idle_timeout_seconds ? Math.round(auth.session.idle_timeout_seconds / 60) : null
   const [current, setCurrent] = useState('')
@@ -39,7 +40,10 @@ export function SecurityPage() {
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    const found = { current: current ? undefined : 'Enter your current password.', ...checkNewPassword(next, confirmation, minLength) }
+    const found = {
+      current: current ? undefined : t('Enter your current password.'),
+      ...checkNewPassword(next, confirmation, minLength, t),
+    }
     setErrors(found)
     if (found.current || found.password || found.confirmation) return
     void change.run({ current, next })
@@ -48,30 +52,32 @@ export function SecurityPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Account"
-        title="Password & security"
-        description="Change your password and see how your sign-in is protected."
+        eyebrow={t('Account')}
+        title={t('Password & security')}
+        description={t('Change your password and see how your sign-in is protected.')}
       />
       <div className="grid grid--2" style={{ alignItems: 'start' }}>
-        <Card title="Change password" subtitle="Changing it signs out every other session on your account.">
+        <Card title={t('Change password')} subtitle={t('Changing it signs out every other session on your account.')}>
           <form className="stack stack--sm" onSubmit={submit} noValidate>
             {!wrongCurrent && <FormError error={change.error} />}
             {change.status === 'success' && change.data && (
               <Notice tone="info" icon="check-circle" role="status">
-                {change.data.message}
+                {t(change.data.message)}
               </Notice>
             )}
             <PasswordField
-              label="Current password"
+              label={t('Current password')}
               value={current}
               onChange={(event) => setCurrent(event.target.value)}
-              error={errors.current ?? (wrongCurrent ? change.error?.message : undefined)}
+              error={errors.current ?? (wrongCurrent && change.error ? t(change.error.message) : undefined)}
               autoComplete="current-password"
               maxLength={1024}
             />
             <PasswordField
-              label="New password"
-              hint={`At least ${minLength} characters. Common, repetitive and email-based passwords are refused.`}
+              label={t('New password')}
+              hint={t('At least {count} characters. Common, repetitive and email-based passwords are refused.', {
+                count: minLength,
+              })}
               value={next}
               onChange={(event) => setNext(event.target.value)}
               error={errors.password}
@@ -79,7 +85,7 @@ export function SecurityPage() {
               maxLength={1024}
             />
             <PasswordField
-              label="Confirm new password"
+              label={t('Confirm new password')}
               value={confirmation}
               onChange={(event) => setConfirmation(event.target.value)}
               error={errors.confirmation}
@@ -88,40 +94,47 @@ export function SecurityPage() {
             />
             <div className="form-actions">
               <Button type="submit" variant="primary" icon="key" loading={change.status === 'pending'}>
-                Change password
+                {t('Change password')}
               </Button>
             </div>
           </form>
         </Card>
 
-        <Card title="How your sign-in is protected">
+        <Card title={t('How your sign-in is protected')}>
           <ul className="bullet-list">
             <li>
               <Icon name="lock" size={14} />
-              <span>Passwords are stored only as Argon2id hashes. Nobody, administrators included, can read yours.</span>
+              <span>{t('Passwords are stored only as Argon2id hashes. Nobody, administrators included, can read yours.')}</span>
             </li>
             <li>
               <Icon name="key" size={14} />
               <span>
-                Your session is an HttpOnly cookie that scripts on this page can't read. The CSRF token is held in
-                memory and never written to browser storage.
+                {t(
+                  "Your session is an HttpOnly cookie that scripts on this page can't read. The CSRF token is held in memory and never written to browser storage.",
+                )}
               </span>
             </li>
             <li>
               <Icon name="history" size={14} />
               <span>
                 {idleMinutes
-                  ? `Sessions end after ${idleMinutes} ${plural(idleMinutes, 'minute')} without activity, and at a fixed expiry time regardless.`
-                  : 'Sessions end after a period without activity, and at a fixed expiry time regardless.'}
+                  ? countLabel(
+                      t,
+                      idleMinutes,
+                      'Sessions end after {count} minute without activity, and at a fixed expiry time regardless.',
+                      'Sessions end after {count} minutes without activity, and at a fixed expiry time regardless.',
+                      String(idleMinutes),
+                    )
+                  : t('Sessions end after a period without activity, and at a fixed expiry time regardless.')}
               </span>
             </li>
             <li>
               <Icon name="shield-alert" size={14} />
-              <span>Repeated failed sign-ins lock the account for a while, whoever is guessing.</span>
+              <span>{t('Repeated failed sign-ins lock the account for a while, whoever is guessing.')}</span>
             </li>
           </ul>
           <p style={{ marginTop: 'var(--space-4)' }}>
-            <Link to="/account/sessions">Review your active sessions</Link>
+            <Link to="/account/sessions">{t('Review your active sessions')}</Link>
           </p>
         </Card>
       </div>

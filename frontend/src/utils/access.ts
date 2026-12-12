@@ -1,5 +1,5 @@
 import type { Permission, Role } from '../types/auth'
-import { msg } from '../i18n/i18n'
+import { ENGLISH, msg, type Translate } from '../i18n/i18n'
 
 export const ROLE_LABELS: Record<Role, string> = {
   user: msg('User'),
@@ -14,19 +14,19 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
 }
 
 export const PERMISSION_LABELS: Record<Permission, string> = {
-  'account:read_own': 'View your own account',
-  'account:update_own': 'Update your profile and password',
-  'sessions:manage_own': 'Manage your own sessions',
-  'analysis:create': 'Analyze messages and URLs',
-  'history:read_own': 'Read your own analysis history',
-  'stats:read_own': 'Read your own statistics',
-  'stats:read_global': 'Read organization-wide statistics',
-  'history:read_all': "Read every user's analyses (audited)",
-  'users:read': 'View user accounts',
-  'users:manage': 'Change roles, suspend and reactivate accounts',
-  'sessions:revoke_any': "Sign out any user's sessions",
-  'audit:read': 'Read the audit log',
-  'settings:manage': 'Change sign-in settings',
+  'account:read_own': msg('View your own account'),
+  'account:update_own': msg('Update your profile and password'),
+  'sessions:manage_own': msg('Manage your own sessions'),
+  'analysis:create': msg('Analyze messages and URLs'),
+  'history:read_own': msg('Read your own analysis history'),
+  'stats:read_own': msg('Read your own statistics'),
+  'stats:read_global': msg('Read organization-wide statistics'),
+  'history:read_all': msg("Read every user's analyses (audited)"),
+  'users:read': msg('View user accounts'),
+  'users:manage': msg('Change roles, suspend and reactivate accounts'),
+  'sessions:revoke_any': msg("Sign out any user's sessions"),
+  'audit:read': msg('Read the audit log'),
+  'settings:manage': msg('Change sign-in settings'),
 }
 
 /** Paths that make no sense to "return to" after signing in. */
@@ -73,12 +73,12 @@ const PLATFORMS: [RegExp, string][] = [
 ]
 
 /** "Firefox on Windows" from a User-Agent header; a rough label, not an identity. */
-export function describeUserAgent(userAgent: string | null): string {
-  if (!userAgent) return 'Unknown device'
+export function describeUserAgent(userAgent: string | null, t: Translate = ENGLISH): string {
+  if (!userAgent) return t('Unknown device')
   const browser = BROWSERS.find(([pattern]) => pattern.test(userAgent))?.[1]
   const platform = PLATFORMS.find(([pattern]) => pattern.test(userAgent))?.[1]
-  if (browser && platform) return `${browser} on ${platform}`
-  return browser ?? platform ?? 'Unknown device'
+  if (browser && platform) return t('{browser} on {platform}', { browser, platform })
+  return browser ?? platform ?? t('Unknown device')
 }
 
 /** Up to two initials for an avatar, from a display name or email. */

@@ -4,7 +4,7 @@
  * re-validates everything and its error is always shown if it disagrees.
  */
 
-import { msg } from '../i18n/i18n'
+import { ENGLISH, msg, type Translate } from '../i18n/i18n'
 
 /** Backend defaults (config.py MAX_MESSAGE_LENGTH / MAX_URL_LENGTH). */
 export const MAX_MESSAGE_LENGTH = 100_000
@@ -62,10 +62,10 @@ export const MAX_EMAIL_LENGTH = 254
 /** The backend refuses longer passwords (app/auth/passwords.py). */
 export const MAX_PASSWORD_LENGTH = 256
 
-export function checkEmail(raw: string): string | null {
+export function checkEmail(raw: string, t: Translate = ENGLISH): string | null {
   const value = raw.trim()
-  if (!value) return 'Enter your email address.'
-  if (value.length > MAX_EMAIL_LENGTH || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return 'Enter a valid email address.'
+  if (!value) return t('Enter your email address.')
+  if (value.length > MAX_EMAIL_LENGTH || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return t('Enter a valid email address.')
   return null
 }
 
@@ -78,12 +78,17 @@ export interface NewPasswordErrors {
  * Length and confirmation only. The server also refuses common, repetitive
  * and email-derived passwords; its message is shown when it does.
  */
-export function checkNewPassword(password: string, confirmation: string, minLength: number): NewPasswordErrors {
+export function checkNewPassword(
+  password: string,
+  confirmation: string,
+  minLength: number,
+  t: Translate = ENGLISH,
+): NewPasswordErrors {
   const errors: NewPasswordErrors = {}
   // Count characters the way the server does (code points), not UTF-16 units.
   const length = Array.from(password).length
-  if (length < minLength) errors.password = `Use at least ${minLength} characters.`
-  else if (length > MAX_PASSWORD_LENGTH) errors.password = `Use at most ${MAX_PASSWORD_LENGTH} characters.`
-  if (confirmation !== password) errors.confirmation = "The passwords don't match."
+  if (length < minLength) errors.password = t('Use at least {count} characters.', { count: minLength })
+  else if (length > MAX_PASSWORD_LENGTH) errors.password = t('Use at most {count} characters.', { count: MAX_PASSWORD_LENGTH })
+  if (confirmation !== password) errors.confirmation = t("The passwords don't match.")
   return errors
 }

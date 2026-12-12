@@ -2,8 +2,9 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { PREFERENCES_STORAGE_KEY } from '../app/preferences'
+import { signedOutSession } from './authFixtures'
 import { messageAnalysis, statsFixture } from './fixtures'
-import { jsonResponse, mockApi, SAMPLES_RESPONSE } from './http'
+import { errorResponse, jsonResponse, mockApi, SAMPLES_RESPONSE } from './http'
 import { renderApp } from './render'
 
 const emptyHistory = { count: 0, total: 0, offset: 0, limit: 25, results: [] }
@@ -73,6 +74,27 @@ describe('language and direction', () => {
     expect(screen.getByText('لا تشارك أبدًا كلمات المرور أو الرموز السرية أو رموز التحقق لمرة واحدة.')).toBeInTheDocument()
     // Matched terms come from the analyzed text and are shown as received.
     expect(screen.getAllByText('فورا').length).toBeGreaterThan(0)
+  })
+})
+
+describe('Arabic sign-in', () => {
+  it('shows the sign-in form, its checks and server errors in Arabic', async () => {
+    storePreferences({ language: 'ar' })
+    mockApi({
+      '/api/auth/session': () => signedOutSession(),
+      '/api/auth/login': () => errorResponse(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.'),
+    })
+    renderApp('/login', { status: 'loading' })
+    const submit = await screen.findByRole('button', { name: 'تسجيل الدخول' })
+    expect(document.documentElement).toHaveAttribute('dir', 'rtl')
+    await userEvent.click(submit)
+    expect(screen.getByText('أدخل بريدك الإلكتروني.')).toBeInTheDocument()
+    expect(screen.getByText('أدخل كلمة المرور.')).toBeInTheDocument()
+
+    await userEvent.type(screen.getByLabelText('البريد الإلكتروني'), 'nobody@example.com')
+    await userEvent.type(screen.getByLabelText('كلمة المرور'), 'wrong password here')
+    await userEvent.click(submit)
+    expect(await screen.findByRole('alert')).toHaveTextContent('البريد الإلكتروني أو كلمة المرور غير صحيحة.')
   })
 })
 

@@ -6,12 +6,14 @@ import { PasswordField } from '../../components/forms/fields'
 import { Button } from '../../components/ui/Button'
 import { Notice } from '../../components/ui/Notice'
 import { useApiMutation } from '../../hooks/useApiMutation'
+import { useI18n } from '../../i18n/i18n'
 import { useFragmentToken } from '../../hooks/useFragmentToken'
 import { resetPassword } from '../../services/api/auth'
 import { checkNewPassword, type NewPasswordErrors } from '../../utils/validation'
 
 export function ResetPasswordPage() {
   const auth = useAuth()
+  const { t } = useI18n()
   const token = useFragmentToken()
   const minLength = auth.config?.password_min_length ?? 12
   const [password, setPassword] = useState('')
@@ -24,24 +26,24 @@ export function ResetPasswordPage() {
     return result
   })
 
-  const requestNew = <Link to="/forgot-password">Request a new link</Link>
+  const requestNew = <Link to="/forgot-password">{t('Request a new link')}</Link>
 
   if (!token) {
     return (
-      <AuthPanel title="This reset link is incomplete" footer={requestNew}>
-        <p className="muted">Open the link from your email again, or request a new one.</p>
+      <AuthPanel title={t('This reset link is incomplete')} footer={requestNew}>
+        <p className="muted">{t('Open the link from your email again, or request a new one.')}</p>
       </AuthPanel>
     )
   }
 
   if (reset.status === 'success' && reset.data) {
     return (
-      <AuthPanel title="Password updated">
+      <AuthPanel title={t('Password updated')}>
         <Notice tone="info" icon="check-circle" role="status">
-          {reset.data.message}
+          {t(reset.data.message)}
         </Notice>
         <Link className="btn btn--primary" to="/login">
-          Sign in
+          {t('Sign in')}
         </Link>
       </AuthPanel>
     )
@@ -49,22 +51,22 @@ export function ResetPasswordPage() {
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    const next = checkNewPassword(password, confirmation, minLength)
+    const next = checkNewPassword(password, confirmation, minLength, t)
     setErrors(next)
     if (!next.password && !next.confirmation) void reset.run(password)
   }
 
   return (
     <AuthPanel
-      title="Choose a new password"
-      description="Saving it signs this account out everywhere, so anyone using the old password is locked out too."
+      title={t('Choose a new password')}
+      description={t('Saving it signs this account out everywhere, so anyone using the old password is locked out too.')}
       footer={requestNew}
     >
       <FormError error={reset.error} />
       <form className="stack stack--sm" onSubmit={submit} noValidate>
         <PasswordField
-          label="New password"
-          hint={`At least ${minLength} characters.`}
+          label={t('New password')}
+          hint={t('At least {count} characters.', { count: minLength })}
           value={password}
           onChange={(event) => setPassword(event.target.value)}
           error={errors.password}
@@ -73,7 +75,7 @@ export function ResetPasswordPage() {
           autoFocus
         />
         <PasswordField
-          label="Confirm new password"
+          label={t('Confirm new password')}
           value={confirmation}
           onChange={(event) => setConfirmation(event.target.value)}
           error={errors.confirmation}
@@ -81,7 +83,7 @@ export function ResetPasswordPage() {
           maxLength={1024}
         />
         <Button type="submit" variant="primary" icon="key" loading={reset.status === 'pending'}>
-          Save new password
+          {t('Save new password')}
         </Button>
       </form>
     </AuthPanel>

@@ -6,6 +6,7 @@ import { EmailField, PasswordField, TextField } from '../../components/forms/fie
 import { Button } from '../../components/ui/Button'
 import { Notice } from '../../components/ui/Notice'
 import { useApiMutation } from '../../hooks/useApiMutation'
+import { useI18n } from '../../i18n/i18n'
 import type { RegistrationInput } from '../../services/api/auth'
 import { checkEmail, checkNewPassword } from '../../utils/validation'
 
@@ -19,6 +20,7 @@ interface FieldErrors {
 
 export function RegisterPage() {
   const auth = useAuth()
+  const { t } = useI18n()
   const minLength = auth.config?.password_min_length ?? 12
   const [displayName, setDisplayName] = useState('')
   const [email, setEmail] = useState('')
@@ -27,12 +29,12 @@ export function RegisterPage() {
   const [errors, setErrors] = useState<FieldErrors>({})
   const signUp = useApiMutation<RegistrationInput, RegistrationOutcome>((input, signal) => auth.register(input, signal))
 
-  const signIn = <Link to="/login">Already have an account? Sign in</Link>
+  const signIn = <Link to="/login">{t('Already have an account? Sign in')}</Link>
 
   if (auth.config && !auth.config.registration_open) {
     return (
-      <AuthPanel title="Registration is closed" footer={signIn}>
-        <p className="muted">New accounts are created by an administrator on this server.</p>
+      <AuthPanel title={t('Registration is closed')} footer={signIn}>
+        <p className="muted">{t('New accounts are created by an administrator on this server.')}</p>
       </AuthPanel>
     )
   }
@@ -41,9 +43,9 @@ export function RegisterPage() {
   // everyone gets the same answer and the next step arrives by email.
   if (signUp.data && !signUp.data.signedIn) {
     return (
-      <AuthPanel title="Check your inbox" footer={<Link to="/login">Back to sign in</Link>}>
+      <AuthPanel title={t('Check your inbox')} footer={<Link to="/login">{t('Back to sign in')}</Link>}>
         <Notice tone="info" icon="mail" role="status">
-          {signUp.data.message}
+          {t(signUp.data.message)}
         </Notice>
       </AuthPanel>
     )
@@ -51,7 +53,10 @@ export function RegisterPage() {
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    const next: FieldErrors = { email: checkEmail(email) ?? undefined, ...checkNewPassword(password, confirmation, minLength) }
+    const next: FieldErrors = {
+      email: checkEmail(email, t) ?? undefined,
+      ...checkNewPassword(password, confirmation, minLength, t),
+    }
     setErrors(next)
     if (next.email || next.password || next.confirmation) return
     void signUp.run({ email: email.trim(), password, display_name: displayName.trim() || undefined })
@@ -59,25 +64,28 @@ export function RegisterPage() {
 
   return (
     <AuthPanel
-      title="Create an account"
-      description="New accounts start with the User role: your own analyses, history and statistics."
+      title={t('Create an account')}
+      description={t('New accounts start with the User role: your own analyses, history and statistics.')}
       footer={signIn}
     >
       <FormError error={signUp.error} />
       <form className="stack stack--sm" onSubmit={submit} noValidate>
         <TextField
-          label="Display name"
-          hint="Optional. Shown in the console instead of your email."
+          label={t('Display name')}
+          hint={t('Optional. Shown in the console instead of your email.')}
           value={displayName}
           onChange={(event) => setDisplayName(event.target.value)}
           autoComplete="name"
           maxLength={MAX_DISPLAY_NAME_LENGTH}
           dir="auto"
         />
-        <EmailField label="Email" value={email} onChange={(event) => setEmail(event.target.value)} error={errors.email} />
+        <EmailField label={t('Email')} value={email} onChange={(event) => setEmail(event.target.value)} error={errors.email} />
         <PasswordField
-          label="Password"
-          hint={`At least ${minLength} characters. A few unrelated words make a strong passphrase; common and repetitive passwords are refused.`}
+          label={t('Password')}
+          hint={t(
+            'At least {count} characters. A few unrelated words make a strong passphrase; common and repetitive passwords are refused.',
+            { count: minLength },
+          )}
           value={password}
           onChange={(event) => setPassword(event.target.value)}
           error={errors.password}
@@ -85,7 +93,7 @@ export function RegisterPage() {
           maxLength={1024}
         />
         <PasswordField
-          label="Confirm password"
+          label={t('Confirm password')}
           value={confirmation}
           onChange={(event) => setConfirmation(event.target.value)}
           error={errors.confirmation}
@@ -93,7 +101,7 @@ export function RegisterPage() {
           maxLength={1024}
         />
         <Button type="submit" variant="primary" icon="user" loading={signUp.status === 'pending'}>
-          {signUp.status === 'pending' ? 'Creating account…' : 'Create account'}
+          {signUp.status === 'pending' ? t('Creating account…') : t('Create account')}
         </Button>
       </form>
     </AuthPanel>

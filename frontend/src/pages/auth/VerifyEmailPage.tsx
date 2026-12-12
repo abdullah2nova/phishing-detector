@@ -6,6 +6,7 @@ import { EmailField } from '../../components/forms/fields'
 import { Button } from '../../components/ui/Button'
 import { Notice } from '../../components/ui/Notice'
 import { useApiMutation } from '../../hooks/useApiMutation'
+import { useI18n } from '../../i18n/i18n'
 import { useFragmentToken } from '../../hooks/useFragmentToken'
 import { resendVerification, verifyEmail } from '../../services/api/auth'
 import { checkEmail } from '../../utils/validation'
@@ -16,6 +17,7 @@ import { checkEmail } from '../../utils/validation'
  */
 export function VerifyEmailPage() {
   const auth = useAuth()
+  const { t } = useI18n()
   const token = useFragmentToken()
   const verify = useApiMutation(async (value: string, signal) => {
     const result = await verifyEmail(value, signal)
@@ -23,13 +25,17 @@ export function VerifyEmailPage() {
     return result
   })
   const continueLink =
-    auth.status === 'signed-in' ? <Link to="/">Continue to the dashboard</Link> : <Link to="/login">Sign in</Link>
+    auth.status === 'signed-in' ? (
+      <Link to="/">{t('Continue to the dashboard')}</Link>
+    ) : (
+      <Link to="/login">{t('Sign in')}</Link>
+    )
 
   if (verify.status === 'success' && verify.data) {
     return (
-      <AuthPanel title="Email confirmed" footer={continueLink}>
+      <AuthPanel title={t('Email confirmed')} footer={continueLink}>
         <Notice tone="info" icon="check-circle" role="status">
-          {verify.data.message}
+          {t(verify.data.message)}
         </Notice>
       </AuthPanel>
     )
@@ -37,13 +43,13 @@ export function VerifyEmailPage() {
 
   if (token) {
     return (
-      <AuthPanel title="Confirm your email address" footer={continueLink}>
+      <AuthPanel title={t('Confirm your email address')} footer={continueLink}>
         <FormError error={verify.error} />
         {verify.error?.code === 'INVALID_TOKEN' ? (
           <ResendForm />
         ) : (
           <Button variant="primary" icon="check" loading={verify.status === 'pending'} onClick={() => void verify.run(token)}>
-            Confirm email
+            {t('Confirm email')}
           </Button>
         )}
       </AuthPanel>
@@ -51,7 +57,7 @@ export function VerifyEmailPage() {
   }
 
   return (
-    <AuthPanel title="Confirm your email address" footer={continueLink}>
+    <AuthPanel title={t('Confirm your email address')} footer={continueLink}>
       <ResendForm />
     </AuthPanel>
   )
@@ -59,35 +65,36 @@ export function VerifyEmailPage() {
 
 function ResendForm() {
   const auth = useAuth()
+  const { t } = useI18n()
   const [email, setEmail] = useState(auth.user?.email ?? '')
   const [emailError, setEmailError] = useState<string | null>(null)
   const resend = useApiMutation((value: string, signal) => resendVerification(value, signal))
 
   if (auth.config && !auth.config.email_enabled) {
-    return <Notice tone="warning">Email isn't configured on this server, so confirmation links can't be sent.</Notice>
+    return <Notice tone="warning">{t("Email isn't configured on this server, so confirmation links can't be sent.")}</Notice>
   }
   if (resend.status === 'success' && resend.data) {
     return (
       <Notice tone="info" icon="mail" role="status">
-        {resend.data.message}
+        {t(resend.data.message)}
       </Notice>
     )
   }
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    const problem = checkEmail(email)
+    const problem = checkEmail(email, t)
     setEmailError(problem)
     if (!problem) void resend.run(email.trim())
   }
 
   return (
     <form className="stack stack--sm" onSubmit={submit} noValidate>
-      <p className="muted">Need a new link? Enter the address you registered with.</p>
+      <p className="muted">{t('Need a new link? Enter the address you registered with.')}</p>
       <FormError error={resend.error} />
-      <EmailField label="Email" value={email} onChange={(event) => setEmail(event.target.value)} error={emailError} />
+      <EmailField label={t('Email')} value={email} onChange={(event) => setEmail(event.target.value)} error={emailError} />
       <Button type="submit" icon="mail" loading={resend.status === 'pending'}>
-        Send a new link
+        {t('Send a new link')}
       </Button>
     </form>
   )

@@ -37,6 +37,9 @@ export function msg<T extends string>(key: T): T {
   return key
 }
 
+/** The English interface text, for code that formats a message outside a component. */
+export const ENGLISH: Translate = (key, vars) => translate('en', key, vars)
+
 export function makeI18n(lang: Language): I18n {
   return { lang, dir: lang === 'ar' ? 'rtl' : 'ltr', t: (key, vars) => translate(lang, key, vars) }
 }

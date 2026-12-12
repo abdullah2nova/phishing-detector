@@ -8,14 +8,15 @@ import { ErrorState, SkeletonRows } from '../../components/ui/StateViews'
 import { Timestamp } from '../../components/ui/Timestamp'
 import { useApiMutation } from '../../hooks/useApiMutation'
 import { useApiQuery } from '../../hooks/useApiQuery'
+import { countLabel, useI18n } from '../../i18n/i18n'
 import { listOwnSessions, revokeOtherSessions, revokeOwnSession } from '../../services/api/auth'
 import type { ActiveSession } from '../../types/auth'
 import { describeUserAgent } from '../../utils/access'
 import { formatNumber } from '../../utils/format'
-import { plural } from '../../utils/plural'
 
 export function SessionsPage() {
   const auth = useAuth()
+  const { t } = useI18n()
   const sessions = useApiQuery('own-sessions', (signal) => listOwnSessions(signal))
   const revokeOne = useApiMutation(async (session: ActiveSession, signal) => {
     const result = await revokeOwnSession(session.id, signal)
@@ -34,9 +35,9 @@ export function SessionsPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Account"
-        title="Sessions"
-        description="Every place your account is signed in right now. Sign out anything you don't recognize."
+        eyebrow={t('Account')}
+        title={t('Sessions')}
+        description={t("Every place your account is signed in right now. Sign out anything you don't recognize.")}
         actions={
           <Button
             icon="log-out"
@@ -44,7 +45,7 @@ export function SessionsPage() {
             loading={revokeOthers.status === 'pending'}
             onClick={() => void revokeOthers.run()}
           >
-            Sign out other sessions
+            {t('Sign out other sessions')}
           </Button>
         }
       />
@@ -52,27 +53,41 @@ export function SessionsPage() {
         <FormError error={revokeOne.error ?? revokeOthers.error} />
         {revokeOthers.status === 'success' && revokeOthers.data && (
           <Notice tone="info" icon="check-circle" role="status">
-            Signed out {formatNumber(revokeOthers.data.revoked)} other {plural(revokeOthers.data.revoked, 'session')}.
+            {countLabel(
+              t,
+              revokeOthers.data.revoked,
+              'Signed out {count} other session.',
+              'Signed out {count} other sessions.',
+              formatNumber(revokeOthers.data.revoked),
+            )}
           </Notice>
         )}
-        <Card flush title="Active sessions" subtitle={sessions.data ? `${list.length} ${plural(list.length, 'session')}` : undefined}>
+        <Card
+          flush
+          title={t('Active sessions')}
+          subtitle={
+            sessions.data
+              ? countLabel(t, list.length, '{count} session', '{count} sessions', formatNumber(list.length))
+              : undefined
+          }
+        >
           {sessions.error ? (
             <ErrorState error={sessions.error} onRetry={sessions.reload} />
           ) : !sessions.data ? (
-            <SkeletonRows rows={3} label="Loading sessions" />
+            <SkeletonRows rows={3} label={t('Loading sessions')} />
           ) : (
             <div className="table-wrap">
               <table className="table">
-                <caption className="visually-hidden">Active sessions</caption>
+                <caption className="visually-hidden">{t('Active sessions')}</caption>
                 <thead>
                   <tr>
-                    <th scope="col">Device</th>
-                    <th scope="col">IP address</th>
-                    <th scope="col">Signed in</th>
-                    <th scope="col">Last active</th>
-                    <th scope="col">Expires</th>
+                    <th scope="col">{t('Device')}</th>
+                    <th scope="col">{t('IP address')}</th>
+                    <th scope="col">{t('Signed in')}</th>
+                    <th scope="col">{t('Last active')}</th>
+                    <th scope="col">{t('Expires')}</th>
                     <th scope="col">
-                      <span className="visually-hidden">Actions</span>
+                      <span className="visually-hidden">{t('Actions')}</span>
                     </th>
                   </tr>
                 </thead>
@@ -80,10 +95,16 @@ export function SessionsPage() {
                   {list.map((session) => (
                     <tr key={session.id}>
                       <td>
-                        <span title={session.user_agent ?? undefined}>{describeUserAgent(session.user_agent)}</span>
-                        {session.current && <span className="badge badge--accent" style={{ marginInlineStart: 8 }}>This session</span>}
+                        <span title={session.user_agent ?? undefined}>{describeUserAgent(session.user_agent, t)}</span>
+                        {session.current && (
+                          <span className="badge badge--accent" style={{ marginInlineStart: 8 }}>
+                            {t('This session')}
+                          </span>
+                        )}
                       </td>
-                      <td className="mono">{session.ip_address ?? '—'}</td>
+                      <td className="mono" dir="ltr">
+                        {session.ip_address ?? '—'}
+                      </td>
                       <td>
                         <Timestamp iso={session.created_at} />
                       </td>
@@ -99,9 +120,13 @@ export function SessionsPage() {
                           variant="ghost"
                           disabled={revokeOne.status === 'pending'}
                           onClick={() => void revokeOne.run(session)}
-                          aria-label={session.current ? 'Sign out this session' : `Sign out ${describeUserAgent(session.user_agent)}`}
+                          aria-label={
+                            session.current
+                              ? t('Sign out this session')
+                              : t('Sign out {device}', { device: describeUserAgent(session.user_agent, t) })
+                          }
                         >
-                          Sign out
+                          {t('Sign out')}
                         </Button>
                       </td>
                     </tr>
@@ -112,8 +137,9 @@ export function SessionsPage() {
           )}
         </Card>
         <Notice>
-          Device names come from each browser's User-Agent header and are easy to fake, so treat them as a hint. When
-          in doubt, sign the session out and change your password.
+          {t(
+            "Device names come from each browser's User-Agent header and are easy to fake, so treat them as a hint. When in doubt, sign the session out and change your password.",
+          )}
         </Notice>
       </div>
     </>

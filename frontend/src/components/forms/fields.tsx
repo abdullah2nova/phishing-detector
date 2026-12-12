@@ -1,4 +1,5 @@
 import { useId, useState, type InputHTMLAttributes, type ReactNode } from 'react'
+import { useI18n } from '../../i18n/i18n'
 import { Icon } from '../ui/Icon'
 
 interface FieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'id' | 'className'> {
@@ -61,6 +62,7 @@ export function PasswordField({ label, hint, error, ...input }: Omit<FieldProps,
   const hintId = `${id}-hint`
   const errorId = `${id}-error`
   const [visible, setVisible] = useState(false)
+  const { t, lang } = useI18n()
   return (
     <div className="field">
       <label className="field__label" htmlFor={id}>
@@ -81,7 +83,7 @@ export function PasswordField({ label, hint, error, ...input }: Omit<FieldProps,
         <button
           type="button"
           className="password-input__toggle"
-          aria-label={`Show ${label.toLowerCase()}`}
+          aria-label={t('Show {field}', { field: lang === 'en' ? label.toLowerCase() : label })}
           aria-pressed={visible}
           aria-controls={id}
           onClick={() => setVisible((current) => !current)}
