@@ -307,8 +307,10 @@ class TestDeadWorkerArchive(unittest.TestCase):
         before = self.exposition()
         for pid in pids:
             self.child_exit(pid)
-        # Byte for byte the same exposition: every counter and histogram sample survived.
-        self.assertEqual(self.exposition(), before)
+        # The same exposition line for line (family order follows the order the
+        # files are listed in, which differs by platform): every counter and
+        # histogram sample survived with its exact value.
+        self.assertEqual(sorted(self.exposition().splitlines()), sorted(before.splitlines()))
         self.assertEqual(sample(before, "phishguard_http_requests_total", **requests), 7)
         self.assertEqual(sorted(name for name in os.listdir(self.directory) if name.endswith(".db")),
                          ["counter_archive.db", "histogram_archive.db"])
