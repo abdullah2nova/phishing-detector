@@ -384,6 +384,12 @@ class BaseConfig:
     DB_POOL_RECYCLE = _get_int("DB_POOL_RECYCLE", 1_800, minimum=0)
     DB_CONNECT_TIMEOUT = _get_int("DB_CONNECT_TIMEOUT", 5, minimum=1)
     DB_STATEMENT_TIMEOUT_MS = _get_int("DB_STATEMENT_TIMEOUT_MS", 5_000, minimum=0)
+    # Client-side bound for a database that stops answering without closing
+    # the connection (host crash, network partition): the server-side
+    # statement timeout cannot fire then. TCP keepalives probe idle and
+    # waiting connections; TCP_USER_TIMEOUT drops one whose data stays
+    # unacknowledged this long. Linux only (libpq ignores it elsewhere); 0 disables.
+    DB_TCP_USER_TIMEOUT_MS = _get_int("DB_TCP_USER_TIMEOUT_MS", 10_000, minimum=0)
     # libpq sslmode. Unset keeps the driver default ("prefer"); production
     # defaults to "require". An sslmode inside DATABASE_URL always wins.
     DB_SSLMODE = _get_choice("DB_SSLMODE", SSL_MODES)

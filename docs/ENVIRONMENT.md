@@ -80,6 +80,7 @@ The defaults (2 × 4) need up to about 0.7 GiB; the compose file allows 1 GiB.
 | `DB_POOL_RECYCLE` | `1800` | — | Seconds before a connection is replaced |
 | `DB_CONNECT_TIMEOUT` | `5` | — | Seconds |
 | `DB_STATEMENT_TIMEOUT_MS` | `5000` | — | Per statement; 0 disables |
+| `DB_TCP_USER_TIMEOUT_MS` | `10000` | — | Drops a connection whose peer stopped answering (Linux); also enables TCP keepalives; 0 disables both |
 | `DB_SLOW_QUERY_MS` | `0` | — | Log statements slower than this (SQL text only, never parameters) |
 | `DB_STARTUP_CHECK` | `true` | — | Probe once at startup and log the outcome; the app starts even if the database is down |
 | `DB_RUNTIME_ROLE` | `phishguard_app` | — | Read by migrations when granting privileges |

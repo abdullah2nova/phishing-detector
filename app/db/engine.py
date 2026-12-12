@@ -138,6 +138,7 @@ class Database:
         pool_recycle: int = 1_800,
         connect_timeout: int = 5,
         statement_timeout_ms: int = 5_000,
+        tcp_user_timeout_ms: int = 10_000,
         sslmode: str | None = None,
         slow_query_ms: int = 0,
         logger: logging.Logger | None = None,
@@ -160,6 +161,19 @@ class Database:
         }
         if statement_timeout_ms:
             connect_args["options"] = f"-c statement_timeout={int(statement_timeout_ms)}"
+        if tcp_user_timeout_ms:
+            # A dead peer is noticed in seconds, not after the kernel's default
+            # retransmission limit (about 15 minutes): keepalives probe after
+            # 10 s of silence, and unacknowledged data or probes end the
+            # connection after tcp_user_timeout. The request then fails with
+            # a database error (503) and the pool opens a fresh connection.
+            connect_args.update({
+                "keepalives": 1,
+                "keepalives_idle": 10,
+                "keepalives_interval": 5,
+                "keepalives_count": 3,
+                "tcp_user_timeout": int(tcp_user_timeout_ms),
+            })
         # An explicit sslmode in the URL (e.g. verify-full) is never weakened.
         if sslmode and "sslmode" not in self._url.query:
             connect_args["sslmode"] = sslmode
@@ -199,6 +213,7 @@ class Database:
             pool_recycle=config.get("DB_POOL_RECYCLE", 1_800),
             connect_timeout=config.get("DB_CONNECT_TIMEOUT", 5),
             statement_timeout_ms=config.get("DB_STATEMENT_TIMEOUT_MS", 5_000),
+            tcp_user_timeout_ms=config.get("DB_TCP_USER_TIMEOUT_MS", 10_000),
             sslmode=config.get("DB_SSLMODE"),
             slow_query_ms=config.get("DB_SLOW_QUERY_MS", 0),
             logger=logger,

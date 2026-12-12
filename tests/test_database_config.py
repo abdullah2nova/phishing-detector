@@ -351,6 +351,24 @@ class TestConnectionSettings(unittest.TestCase):
         self.assertEqual(database.connect_args["options"], "-c statement_timeout=2500")
         self.assertEqual(database.connect_args["sslmode"], "require")
 
+    def test_dead_peer_detection_is_on_by_default(self) -> None:
+        # Without these, a database host that vanishes without closing the
+        # connection holds request threads for the kernel's retransmission
+        # limit (minutes): the server-side statement timeout cannot fire.
+        args = self._database("postgresql+psycopg://u:p@db:5432/app").connect_args
+        self.assertEqual(args["tcp_user_timeout"], 10_000)
+        self.assertEqual(args["keepalives"], 1)
+        self.assertLessEqual(args["keepalives_idle"] + args["keepalives_interval"] * args["keepalives_count"], 30)
+
+    def test_dead_peer_detection_follows_config_and_can_be_disabled(self) -> None:
+        database = Database.from_config({"DATABASE_URL": "postgresql+psycopg://u:p@db/app",
+                                         "DB_TCP_USER_TIMEOUT_MS": 4_000})
+        self.addCleanup(database.dispose)
+        self.assertEqual(database.connect_args["tcp_user_timeout"], 4_000)
+        args = self._database("postgresql+psycopg://u:p@db/app", tcp_user_timeout_ms=0).connect_args
+        self.assertNotIn("tcp_user_timeout", args)
+        self.assertNotIn("keepalives", args)
+
     def test_sslmode_in_url_is_never_overridden(self) -> None:
         database = self._database("postgresql+psycopg://u:p@db/app?sslmode=verify-full", sslmode="require")
         self.assertNotIn("sslmode", database.connect_args)

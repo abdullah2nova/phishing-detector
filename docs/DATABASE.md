@@ -239,6 +239,10 @@ keyset pagination, capped counts and daily rollups.
   `DB_POOL_RECYCLE` 1800 s, `pool_pre_ping`, LIFO reuse.
 - `DB_CONNECT_TIMEOUT` (5 s) bounds connection attempts.
 - `DB_STATEMENT_TIMEOUT_MS` (5 s) is applied server-side per connection.
+- `DB_TCP_USER_TIMEOUT_MS` (10 s) plus TCP keepalives (probe after 10 s idle,
+  every 5 s, 3 probes) end a connection to a server that has vanished without
+  closing it (host crash, network partition). The server-side statement
+  timeout cannot fire in that case. Linux only; libpq ignores it elsewhere.
 - Migrations use `lock_timeout = 10 s`, so they fail fast instead of queueing
   behind traffic.
 - Every write (analysis, findings, indicators) is one transaction. A failure
