@@ -1,4 +1,4 @@
-"""Shared rate limits and AI budget (migration 0005), against real PostgreSQL (opt-in).
+"""Shared rate limits and AI budget (migrations 0005-0006), against real PostgreSQL (opt-in).
 
 Every test that matters for production runs the way production does: several
 independent application instances (each with its own engine and pool, as
@@ -12,6 +12,10 @@ What is proven here:
 * the daily AI budget, the per-account AI budget, and that no AI call is made
   once a budget is used up -- also under concurrency;
 * counters expire with their window and are purged;
+* window boundaries: at most twice a limit across one boundary, never more
+  than one limit per window when concurrent callers straddle boundaries (the
+  0005 race fixed by migration 0006), and overlapping bucket sets neither
+  deadlock nor count a hit in only some of their buckets;
 * the database being unavailable: 503 (closed) or loud per-process fallback
   (local), AI always skipped; and recovery when it comes back;
 * switching endpoints, rotating IPv6 addresses inside a /64 or sending
@@ -341,6 +345,128 @@ class TestCountersExpire(SharedLimitTestCase):
 
 
 @requires_postgres
+class TestWindowBoundariesAndContention(SharedLimitTestCase):
+    """Fixed-window edges (accepted risk R1) and lock contention, against the real function."""
+
+    def limiter(self, pool_size: int = 1) -> PostgresRateLimiter:
+        from sqlalchemy.pool import QueuePool
+
+        engine = create_engine(pg.APP_DATABASE_URL, poolclass=QueuePool, pool_size=pool_size, max_overflow=0,
+                               pool_timeout=30)
+        self.addCleanup(engine.dispose)
+        return PostgresRateLimiter(engine, b"test-secret")
+
+    @staticmethod
+    def database_epoch() -> float:
+        return float(pg.scalar("SELECT extract(epoch FROM clock_timestamp())"))
+
+    def wait_until_window_offset(self, window: int, offset: float, margin: float = 0.1) -> None:
+        """Sleep until the next moment that is ``offset`` seconds into a window, by the DATABASE clock (take() uses it)."""
+        now = self.database_epoch()
+        target = (now // window) * window + offset
+        while target - now < margin:
+            target += window
+        time.sleep(target - now)
+
+    def take_until_refused(self, limiter: PostgresRateLimiter, bucket: Bucket) -> int:
+        allowed = 0
+        while limiter.take([bucket]) == 0:
+            allowed += 1
+            self.assertLessEqual(allowed, bucket.limit, "a window let through more than its limit")
+        return allowed
+
+    def test_a_window_boundary_lets_through_exactly_twice_the_limit(self) -> None:
+        # R1, pinned: the last instant of one window and the first of the next
+        # together allow 2 x limit, and no more. Change this test (and R1) if
+        # the algorithm changes.
+        limiter = self.limiter()
+        bucket = Bucket("boundary:burst", 5, 2)
+        self.wait_until_window_offset(2, 1.3)           # 0.7 s before a boundary
+        started = time.monotonic()
+        before = self.take_until_refused(limiter, bucket)
+        self.wait_until_window_offset(2, 0.05, margin=0.0)  # just after that same boundary
+        after = self.take_until_refused(limiter, bucket)
+        self.assertEqual((before, after), (5, 5))
+        self.assertLess(time.monotonic() - started, 1.5)  # all ten inside about half a second
+
+    def test_concurrent_requests_straddling_boundaries_never_exceed_one_limit_per_window(self) -> None:
+        threads, limit, window = 16, 10, 1
+        limiter = self.limiter(pool_size=threads)
+        bucket = Bucket("boundary:concurrent", limit, window)
+        allowed, failures = [0], []
+        lock = threading.Lock()
+        barrier = threading.Barrier(threads)
+        self.wait_until_window_offset(window, 0.5)
+        first_window = int(self.database_epoch() // window)
+        deadline = time.monotonic() + 2.8
+
+        def worker() -> None:
+            barrier.wait()
+            while time.monotonic() < deadline:
+                try:
+                    ok = limiter.take([bucket]) == 0
+                except Exception as exc:  # noqa: BLE001 -- any error fails the test below
+                    failures.append(repr(exc))
+                    return
+                if ok:
+                    with lock:
+                        allowed[0] += 1
+                time.sleep(0.005)
+
+        workers = [threading.Thread(target=worker) for _ in range(threads)]
+        for thread in workers:
+            thread.start()
+        for thread in workers:
+            thread.join(timeout=60)
+        windows = int(self.database_epoch() // window) - first_window + 1
+        self.assertEqual(failures, [])
+        self.assertLessEqual(allowed[0], limit * windows)
+        # Not trivially refusing: every full window in between filled up.
+        self.assertGreaterEqual(allowed[0], limit * (windows - 2))
+
+    def test_overlapping_bucket_sets_never_deadlock_overshoot_or_count_half(self) -> None:
+        limiter = self.limiter(pool_size=24)
+        a, b, c = Bucket("overlap:a", 30, 3_600), Bucket("overlap:b", 20, 3_600), Bucket("overlap:c", 25, 3_600)
+        # The same buckets in different orders: the function must lock them in
+        # one order of its own, or these callers deadlock.
+        sets = ([a, b], [b, a], [b, c], [c, a, b], [a], [c, b])
+        outcomes: list[tuple[int, int]] = []
+        failures: list[str] = []
+        lock = threading.Lock()
+        barrier = threading.Barrier(24)
+
+        def worker(n: int) -> None:
+            barrier.wait()
+            for i in range(12):
+                choice = (n + i) % len(sets)
+                try:
+                    result = limiter.take(sets[choice])
+                except Exception as exc:  # noqa: BLE001
+                    failures.append(repr(exc))
+                    return
+                with lock:
+                    outcomes.append((choice, result))
+
+        workers = [threading.Thread(target=worker, args=(n,)) for n in range(24)]
+        for thread in workers:
+            thread.start()
+        for thread in workers:
+            thread.join(timeout=120)
+        self.assertEqual(failures, [])
+        self.assertEqual(len(outcomes), 24 * 12)
+        for bucket in (a, b, c):
+            granted = sum(1 for choice, result in outcomes if result == 0 and bucket in sets[choice])
+            stored = pg.scalar("SELECT hits FROM phishguard_limits.counters WHERE bucket = :b",
+                               b=limiter.digest(bucket))
+            self.assertLessEqual(granted, bucket.limit, bucket.key)
+            # All or none: the database counted exactly the granted calls, so a
+            # refused call never left a hit in any of its buckets.
+            self.assertEqual(stored, granted, bucket.key)
+        self.assertEqual(pg.scalar("SELECT hits FROM phishguard_limits.counters WHERE bucket = :b",
+                                   b=limiter.digest(b)), b.limit)  # demand far above it: B filled exactly
+
+
+@requires_postgres
 class TestBackendOutageAndRecovery(SharedLimitTestCase):
     def setUp(self) -> None:
         super().setUp()
@@ -492,6 +618,42 @@ class TestMigration(unittest.TestCase):
             command.upgrade(cfg, "head")
         self.assertIsNotNone(pg.scalar("SELECT to_regclass('phishguard_limits.counters')"))
         self.assertEqual(pg.scalar("SELECT md5(string_agg(a::text, ',')) FROM analyses a"), before)
+
+    def test_0006_replaces_only_the_take_body_and_keeps_counts_owner_and_grants(self) -> None:
+        from alembic import command
+
+        from app.db.schema import alembic_config
+
+        take = "'phishguard_limits.take(bytea[], integer[], integer[])'::regprocedure"
+
+        def body() -> str:
+            return pg.scalar(f"SELECT prosrc FROM pg_proc WHERE oid = {take}")
+
+        def hardening() -> str:
+            return pg.scalar(
+                "SELECT concat_ws('|', pg_get_userbyid(proowner), prosecdef, array_to_string(proconfig, ','), "
+                f"array_to_string(proacl, ',')) FROM pg_proc WHERE oid = {take}")
+
+        pg.truncate_all()
+        engine = create_engine(pg.APP_DATABASE_URL, poolclass=NullPool)
+        self.addCleanup(engine.dispose)
+        limiter = PostgresRateLimiter(engine, b"test-secret")
+        bucket = Bucket("migration:0006", 3, 31 * 86_400)
+        cfg = alembic_config(pg.TEST_DATABASE_URL)
+        self.assertIn("-infinity", body())
+        fixed = hardening()
+        self.assertEqual(limiter.take([bucket]), 0)
+        try:
+            command.downgrade(cfg, "0005_shared_rate_limits")
+            self.assertNotIn("-infinity", body())
+            self.assertEqual(hardening(), fixed)
+            self.assertEqual(limiter.take([bucket]), 0)
+        finally:
+            command.upgrade(cfg, "head")
+        self.assertIn("-infinity", body())
+        self.assertEqual(hardening(), fixed)
+        self.assertEqual(limiter.take([bucket]), 0)
+        self.assertEqual(limiter.take([bucket]), 1, "hits counted before and after both migrations")
 
 
 class TestClientNetwork(unittest.TestCase):

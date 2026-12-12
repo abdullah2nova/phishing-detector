@@ -116,7 +116,7 @@ Expected status output:
 
 ```text
 database:  127.0.0.1:5432/phishguard (PostgreSQL 17.x)
-schema:    ok (applied 0005_shared_rate_limits, expected 0005_shared_rate_limits)
+schema:    ok (applied 0006_rate_limit_window_race, expected 0006_rate_limit_window_race)
 row security: enforced (see docs/ROW_LEVEL_SECURITY.md)
 identity trust: enforced (see docs/IDENTITY_TRUST.md)
 ```

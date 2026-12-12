@@ -42,7 +42,7 @@ Docker on every push (`.github/scripts/compose-smoke-test.sh`).
 |---|---|---|
 | 1. Roles and database (administrative user) | `psql … -v owner_password=… -v app_password=… -v create_test_db=off -f docker/postgres/initdb/phishguard-bootstrap.psql` | roles `phishguard_owner`, `phishguard_app`; database `phishguard` only. Re-running changes nothing |
 | 2. Check before migrating | `flask --app wsgi db status` | `schema: missing`, `transport: verified` |
-| 3. Schema (owner) | `flask --app wsgi db upgrade` | 0001 → 0005 in one transaction; `Database schema is at head.` |
+| 3. Schema (owner) | `flask --app wsgi db upgrade` | 0001 → 0006 in one transaction; `Database schema is at head.` |
 | 4. Identity key (owner) | `flask --app wsgi db identity-key install` | `Installed identity key '<id>'`. A second install with the same ID is refused |
 | 5. Administrator (owner) | `flask --app wsgi users create-admin --email … [--password-stdin]` | `Created administrator …` |
 | 6. Verify | `flask --app wsgi db status`; `GET /health/ready` | `schema: ok`, `row security: enforced`, `identity trust: enforced`; readiness 200 |
@@ -103,6 +103,11 @@ credential goes.
 **Rolling back:** roll back the application first. Downgrade the schema only
 when the migration's downgrade is non-destructive. The downgrades are guarded:
 
+- `flask db downgrade 0005_shared_rate_limits` puts back the 0005 body of
+  `phishguard_limits.take()` (migration 0006 changes nothing else). Counters
+  are kept, but the 0005 body lets concurrent callers that straddle a window
+  boundary reset a counter and exceed a limit: downgrade only together with
+  code that needs it.
 - `flask db downgrade 0004_identity_trust` removes the shared rate-limit
   counters (migration 0005). Nothing of value is lost, but until you upgrade
   again the application cannot count limits in the database: set
