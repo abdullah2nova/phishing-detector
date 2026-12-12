@@ -29,6 +29,7 @@ Limitations:
 
 from __future__ import annotations
 
+import bisect
 import ipaddress
 import re
 from urllib.parse import urlparse
@@ -37,18 +38,24 @@ from app.utils.scoring import risk_level
 
 URL_PATTERN = re.compile(r"(?i)\b(?:https?://|www\.)[^\s<>()]+")
 
-# Catches bare domains with no scheme/www prefix (e.g. "paypal-verify.tk"),
-# which is common in real phishing text and would otherwise be missed
-# entirely. Limitation: this only recognizes the TLDs listed below, not the
-# full public suffix list (so e.g. "site.co.uk" won't match as a bare
-# domain, though it's still caught fine if it appears with http(s):// or
-# www.).
-BARE_DOMAIN_PATTERN = re.compile(
-    r"(?i)\b[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
-    r"(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*"
-    r"\.(?:com|net|org|info|biz|gov|edu|xyz|top|club|shop|online|site|live"
-    r"|link|click|tk|ml|ga|cf|gq|co|io|app|me)\b(?:/[^\s<>()]*)?"
-)
+# Bare domains with no scheme/www prefix (e.g. "paypal-verify.tk") are common
+# in real phishing text and would otherwise be missed entirely. Limitation:
+# only the TLDs listed below are recognized, not the full public suffix list
+# (so "site.co.uk" is not found as a bare domain, though it is still caught
+# with http(s):// or www.).
+BARE_DOMAIN_TLDS = frozenset((
+    "com", "net", "org", "info", "biz", "gov", "edu", "xyz", "top", "club", "shop", "online", "site", "live",
+    "link", "click", "tk", "ml", "ga", "cf", "gq", "co", "io", "app", "me",
+))
+# Bare domains are found by scanning runs of host characters in one linear
+# pass. (A single backtracking regex for "labels ending in a known TLD" took
+# quadratic time on inputs like "a.a.a.a...": ~12 s for 10 000 characters.)
+_HOST_RUN = re.compile(r"[A-Za-z0-9.-]+")
+_LABEL = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
+_PATH_TAIL = re.compile(r"[^\s<>()]*")
+# A message may hold thousands of URL-like strings; each one found is scored
+# and stored. Only the first ones, in document order, are kept.
+MAX_URLS_PER_MESSAGE = 100
 
 URL_SUSPICIOUS_WORDS = (
     "login",
@@ -111,26 +118,115 @@ def extract_urls(message: str) -> list[str]:
         - Does not recognize all public suffixes (e.g., .co.uk)
         - Bare-domain matching only works with recognized TLDs
         - May include false positives for domain-like text
+        - At most MAX_URLS_PER_MESSAGE URLs are returned
+
+    Runs in time linear in the message length (tests/test_url_analyzer.py).
     """
     urls: list[str] = []
-    matched_spans: list[tuple[int, int]] = []
+    seen: set[str] = set()
 
-    def _add(match: re.Match[str]) -> None:
-        cleaned_url = match.group(0).rstrip(".,!?;:)]}'\"")
-        if cleaned_url and cleaned_url not in urls:
+    def _add(text: str) -> None:
+        cleaned_url = text.rstrip(".,!?;:)]}'\"")
+        if cleaned_url and cleaned_url not in seen:
+            seen.add(cleaned_url)
             urls.append(cleaned_url)
-        matched_spans.append(match.span())
 
+    # Scheme/www URLs first, then bare domains, each in document order.
+    scheme_starts: list[int] = []
+    scheme_ends: list[int] = []
     for match in URL_PATTERN.finditer(message):
-        _add(match)
+        _add(match.group(0))
+        scheme_starts.append(match.start())
+        scheme_ends.append(match.end())
 
-    for match in BARE_DOMAIN_PATTERN.finditer(message):
-        start, end = match.span()
-        if any(s <= start and end <= e for s, e in matched_spans):
+    for start, end in _bare_domain_spans(message):
+        # Skip a bare domain inside a scheme/www URL (those matches never overlap).
+        index = bisect.bisect_right(scheme_starts, start) - 1
+        if index >= 0 and end <= scheme_ends[index]:
             continue
-        _add(match)
+        _add(message[start:end])
 
-    return urls
+    return urls[:MAX_URLS_PER_MESSAGE]
+
+
+def _is_word_char(message: str, index: int) -> bool:
+    return 0 <= index < len(message) and (message[index].isalnum() or message[index] == "_")
+
+
+def _bare_domain_spans(message: str) -> list[tuple[int, int]]:
+    """Spans of bare domains (labels ending in a known TLD, plus an optional /path).
+
+    Each run of host characters is split into dot-separated labels. A chain
+    of valid labels (1-63 characters, no hyphen at either end) that holds a
+    known TLD after its first label becomes one match, up to its last TLD,
+    as the former regex did: ``\\b`` before the first label and after the TLD,
+    and a path only when "/" follows the TLD directly. A label that cannot
+    start a match may still hold one after a hyphen ("-paypal.tk").
+    """
+    spans: list[tuple[int, int]] = []
+    resume_at = 0
+    for run in _HOST_RUN.finditer(message):
+        run_start, run_end = run.span()
+        if run_start < resume_at:
+            continue  # inside the path of the previous match
+        chain: list[tuple[int, int]] = []  # (start, end) of each label in the current chain
+
+        def tld_end(label_start: int, label_end: int) -> int | None:
+            """Where a TLD ending this label's match would end: the whole label, or the part before a hyphen."""
+            if message[label_start:label_end].lower() in BARE_DOMAIN_TLDS and not _is_word_char(message, label_end):
+                return label_end
+            hyphen = message.find("-", label_start, label_end)
+            if hyphen > label_start and message[label_start:hyphen].lower() in BARE_DOMAIN_TLDS:
+                return hyphen  # "paypal.com-login": the hyphen is a word boundary
+            return None
+
+        def close_chain(breaking_label: tuple[int, int] | None = None) -> int | None:
+            """Emit the chain's match, if any; return where the match ended.
+
+            ``breaking_label`` is the invalid label that ended the chain: it
+            cannot continue it, but "com-" can still end the match.
+            """
+            labels = chain + ([breaking_label] if breaking_label and chain else [])
+            for index in range(len(labels) - 1, 0, -1):
+                end = tld_end(*labels[index])
+                if end is not None:
+                    break
+            else:
+                return None
+            start = chain[0][0]
+            if end < len(message) and message[end] == "/":
+                end = _PATH_TAIL.match(message, end + 1).end()
+            spans.append((start, end))
+            return end
+
+        position = run_start
+        while True:
+            dot = message.find(".", position, run_end)
+            label_start, label_end = position, (run_end if dot == -1 else dot)
+            # The first label of a chain needs a word boundary before it.
+            if (
+                label_end > label_start
+                and _LABEL.fullmatch(message, label_start, label_end) is not None
+                and not (not chain and _is_word_char(message, label_start - 1))
+            ):
+                chain.append((label_start, label_end))
+            else:
+                # A TLD inside a run is followed by "." or "-" (no path), so the match ends here.
+                close_chain((label_start, label_end) if label_end > label_start else None)
+                chain = []
+                # A match can still start inside this label, right after a hyphen
+                # (a label is at most 63 characters, so only the tail can qualify).
+                for hyphen in range(max(label_start, label_end - 65), label_end - 1):
+                    if message[hyphen] == "-" and _LABEL.fullmatch(message, hyphen + 1, label_end):
+                        chain.append((hyphen + 1, label_end))
+                        break
+            if dot == -1:
+                break
+            position = dot + 1
+        ended = close_chain()
+        if ended is not None:
+            resume_at = ended
+    return spans
 
 
 def _normalized_hostname(url: str) -> str:
@@ -222,8 +318,12 @@ def detect_typosquatting(hostname: str) -> tuple[str, int] | None:
         for official_domain in official_domains:
             if registrable == official_domain:
                 return None
+            # Cheap length test first: the distance costs len(a) * len(b), and a
+            # hostname thousands of characters long can never be within 2 edits.
+            if abs(len(registrable) - len(official_domain)) > 2:
+                continue
             distance = _levenshtein_distance(registrable, official_domain)
-            if distance <= 2 and abs(len(registrable) - len(official_domain)) <= 2:
+            if distance <= 2:
                 return brand, distance
     return None
 

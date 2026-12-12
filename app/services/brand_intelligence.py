@@ -69,8 +69,12 @@ def detect_typosquatting(hostname: str) -> tuple[str, int] | None:
         for official_domain in official_domains:
             if registrable == official_domain:
                 return None
+            # Cheap length test first: the distance costs len(a) * len(b), and a
+            # hostname thousands of characters long can never be within 2 edits.
+            if abs(len(registrable) - len(official_domain)) > 2:
+                continue
             distance = levenshtein_distance(registrable, official_domain)
-            if distance <= 2 and abs(len(registrable) - len(official_domain)) <= 2:
+            if distance <= 2:
                 return brand, distance
     return None
 

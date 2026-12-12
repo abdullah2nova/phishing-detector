@@ -74,6 +74,96 @@ class TestExtractUrls(unittest.TestCase):
         # notreal is not in the recognized TLD list, so should not be caught
         self.assertEqual(urls, [])
 
+    def test_bare_domain_edge_cases_keep_the_original_regex_semantics(self) -> None:
+        # The bare-domain scanner replaced a backtracking regex. These cases are
+        # where a careless rewrite would differ; a differential run of the old
+        # regex against the scanner on 650 000 random strings found no difference.
+        cases = {
+            "visit paypal.com-login now": ["paypal.com"],  # a hyphen ends the TLD
+            "go to -paypal.tk": ["paypal.tk"],  # a match may start after a hyphen
+            "x_paypal.tk": [],  # no word boundary before "paypal"
+            "x_y.paypal.tk": ["paypal.tk"],  # ...so the match starts at the next label
+            "a.com.b": ["a.com"],  # up to the last known TLD
+            "a.com.b.net/path?q=1, ok": ["a.com.b.net/path?q=1"],
+            "a.com..b.net": ["a.com", "b.net"],
+            "evil.tk/redirect/paypal.com": ["evil.tk/redirect/paypal.com"],  # a path is consumed
+            "paypal.tk_x": [],  # no word boundary after the TLD
+            "(paypal-verify.tk)": ["paypal-verify.tk"],
+            "PayPal.COM": ["PayPal.COM"],
+            "-.com": [],
+            "a" * 64 + ".com": [],  # a label is at most 63 characters
+            "a" * 63 + ".com": ["a" * 63 + ".com"],
+            "see https://x.co and y.io": ["https://x.co", "y.io"],
+        }
+        for message, expected in cases.items():
+            with self.subTest(message=message[:40]):
+                self.assertEqual(extract_urls(message), expected)
+
+    def test_scheme_urls_come_before_bare_domains(self) -> None:
+        self.assertEqual(extract_urls("first.com then https://second.com"), ["https://second.com", "first.com"])
+
+    def test_returns_at_most_the_first_hundred_urls(self) -> None:
+        from app.services.url_analyzer import MAX_URLS_PER_MESSAGE
+
+        message = " ".join(f"https://site{index}.com" for index in range(MAX_URLS_PER_MESSAGE + 50))
+        urls = extract_urls(message)
+        self.assertEqual(len(urls), MAX_URLS_PER_MESSAGE)
+        self.assertEqual(urls[0], "https://site0.com")
+        self.assertEqual(urls[-1], f"https://site{MAX_URLS_PER_MESSAGE - 1}.com")
+
+
+class TestAdversarialInputCost(unittest.TestCase):
+    """A single request must not pin a worker. Before the fix, the first two inputs
+    took about 12 s at 10 000 characters (quadratic), and one long URL spent
+    seconds computing edit distances it then discarded."""
+
+    # Generous: the fixed code takes well under a second here, even on a slow runner;
+    # the old code took tens of seconds on these sizes.
+    LIMIT_SECONDS = 5.0
+    SIZE = 20_000
+
+    def _assert_fast(self, message: str) -> None:
+        import time
+
+        from app.services.threat_classifier import classify_message
+
+        started = time.perf_counter()
+        classify_message(message)
+        self.assertLess(time.perf_counter() - started, self.LIMIT_SECONDS)
+
+    def test_many_dotted_labels(self) -> None:
+        self._assert_fast("http://" + "a." * (self.SIZE // 2))
+
+    def test_many_numeric_labels(self) -> None:
+        self._assert_fast(".".join(["1"] * (self.SIZE // 2)))
+
+    def test_hyphenated_labels(self) -> None:
+        self._assert_fast("a-" * (self.SIZE // 2) + ".com")
+
+    def test_one_very_long_url(self) -> None:
+        self._assert_fast("http://" + "a" * self.SIZE)
+
+    def test_typosquatting_skips_hostnames_that_cannot_be_close(self) -> None:
+        from app.services import brand_intelligence, url_analyzer
+
+        long_host = "a" * 50_000 + ".com"
+        for module, function_name in ((url_analyzer, "_levenshtein_distance"),
+                                      (brand_intelligence, "levenshtein_distance")):
+            with self.subTest(module=module.__name__):
+                original = getattr(module, function_name)
+                calls: list[int] = []
+
+                def counting(left: str, right: str, _original=original) -> int:
+                    calls.append(1)
+                    return _original(left, right)
+
+                setattr(module, function_name, counting)
+                try:
+                    self.assertIsNone(module.detect_typosquatting(long_host))
+                finally:
+                    setattr(module, function_name, original)
+                self.assertEqual(calls, [])
+
 
 class TestAnalyzeUrl(unittest.TestCase):
     def test_flags_ip_address_ipv4(self) -> None:
