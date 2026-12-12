@@ -57,3 +57,6 @@ Thumbs.db
 backups/
 *.dump
 *.backup
+
+# Load-test results (loadtest/run.sh): local measurements, regenerated per run
+loadtest/results/

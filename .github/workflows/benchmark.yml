@@ -1,0 +1,76 @@
+# Manual load benchmarks (docs/PERFORMANCE.md). Started by hand only, never
+# on push or schedule. Each run builds the images, starts the
+# production-like stack on this runner with throwaway settings, and runs one
+# loadtest/run.sh profile against those local containers. No external system
+# is targeted, no secret is needed, and the AI provider is the fake one.
+# Results go to the run's summary page and annotations.
+name: Benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Load profile (loadtest/locustfile.py)
+        type: choice
+        default: normal
+        options: [normal, ramp, spike, sustained, saturation, fault]
+      fault:
+        description: Injected fault (use the "fault" profile for partition and pause)
+        type: choice
+        default: none
+        options: [none, db-latency, db-partition, db-pause]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmark
+  cancel-in-progress: false
+
+jobs:
+  benchmark:
+    name: "Benchmark: ${{ inputs.profile }} / ${{ inputs.fault }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      COMPOSE_FILE: docker-compose.prod.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Runner
+        run: echo "::notice title=runner::$(nproc) vCPU, $(free -g | awk '/Mem:/ {print $2}') GiB RAM, $(docker --version)"
+
+      - name: Throwaway TLS certificates and settings for this run
+        run: sh .github/scripts/throwaway-settings.sh "$RUNNER_TEMP/admin-password"
+
+      - name: Build the images
+        run: docker compose --env-file .env.production build api web
+
+      - name: Initialise the stack (the CI smoke test)
+        run: sh .github/scripts/compose-smoke-test.sh "$RUNNER_TEMP/admin-password"
+
+      - name: Load test
+        env:
+          PROFILE: ${{ inputs.profile }}
+          FAULT: ${{ inputs.fault }}
+        run: sh loadtest/run.sh "$PROFILE" "$FAULT"
+
+      - name: Container logs on failure
+        if: failure()
+        env:
+          COMPOSE_FILE: docker-compose.prod.yml:loadtest/docker-compose.loadtest.yml
+          LOADTEST_RESULTS: /tmp
+        run: |
+          for service in postgres api fake-ai; do
+            docker compose --env-file .env.production logs --no-color --tail 40 "$service" 2>&1 \
+              | python3 .github/scripts/annotate.py logs "$service log (last 40 lines)"
+          done
+
+      - name: Remove containers and volumes
+        if: always()
+        env:
+          COMPOSE_FILE: docker-compose.prod.yml:loadtest/docker-compose.loadtest.yml
+          LOADTEST_RESULTS: /tmp
+        run: docker compose --env-file .env.production down --volumes --remove-orphans

@@ -137,6 +137,7 @@ jobs:
           "$RUNNER_TEMP/audit/bin/pip" install --quiet pip-audit==2.10.1
           "$RUNNER_TEMP/audit/bin/pip-audit" --require-hashes --disable-pip -r requirements.lock
           "$RUNNER_TEMP/audit/bin/pip-audit" --require-hashes --disable-pip -r requirements-dev.lock
+          "$RUNNER_TEMP/audit/bin/pip-audit" --require-hashes --disable-pip -r loadtest/requirements.lock
 
       - name: PostgreSQL log on failure
         if: failure()
@@ -181,7 +182,7 @@ jobs:
 
       - name: Lint Dockerfiles (hadolint)
         run: |
-          for file in Dockerfile frontend/Dockerfile; do
+          for file in Dockerfile frontend/Dockerfile loadtest/Dockerfile; do
             echo "--- $file"
             docker run --rm -i \
               hadolint/hadolint:v2.16.1@sha256:e34c5043282e5d76212d5aff8e0cf002fb9348d6ccf19bd487b4a4675a16ff6d \
@@ -189,24 +190,13 @@ jobs:
           done
 
       - name: Throwaway TLS certificates and settings for this run
-        run: |
-          sh docker/tls/generate-local-certs.sh
-          umask 077
-          gen() { python3 -c "import secrets; print(secrets.token_urlsafe($1))"; }
-          for spec in POSTGRES_PASSWORD:32 PHISHGUARD_OWNER_PASSWORD:32 PHISHGUARD_APP_PASSWORD:32 \
-                      SECRET_KEY:48 DB_IDENTITY_KEY:32 METRICS_TOKEN:32; do
-            value="$(gen "${spec#*:}")"
-            echo "::add-mask::$value"
-            printf '%s=%s\n' "${spec%%:*}" "$value" >> .env.production
-          done
-          echo "DB_IDENTITY_KEY_ID=ci1" >> .env.production
-          admin_password="$(gen 24)"
-          echo "::add-mask::$admin_password"
-          printf '%s\n' "$admin_password" > "$RUNNER_TEMP/admin-password"
+        run: sh .github/scripts/throwaway-settings.sh "$RUNNER_TEMP/admin-password"
 
       - name: Validate both compose files
         run: |
           docker compose --env-file .env.production config --quiet
+          LOADTEST_RESULTS=/tmp docker compose -f docker-compose.prod.yml -f loadtest/docker-compose.loadtest.yml \
+            --env-file .env.production --profile loadtest config --quiet
           POSTGRES_PASSWORD=x PHISHGUARD_OWNER_PASSWORD=x PHISHGUARD_APP_PASSWORD=x \
             docker compose -f docker-compose.yml config --quiet
 
@@ -216,16 +206,32 @@ jobs:
       - name: Start and smoke-test the stack
         run: sh .github/scripts/compose-smoke-test.sh "$RUNNER_TEMP/admin-password"
 
+      # Short and bounded (about 3 minutes, at most 15 simulated clients),
+      # against this runner's own containers only, with the fake AI provider.
+      # Longer benchmarks are manual: .github/workflows/benchmark.yml.
+      - name: Load smoke tests (normal mix, per-IP saturation, database partition)
+        run: |
+          sh loadtest/run.sh smoke
+          sh loadtest/run.sh saturation
+          sh loadtest/run.sh fault db-partition
+
       - name: Container logs on failure
         if: failure()
+        env:
+          # Include the load-test overlay so its services are listed too.
+          COMPOSE_FILE: docker-compose.prod.yml:loadtest/docker-compose.loadtest.yml
+          LOADTEST_RESULTS: /tmp
         run: |
           docker compose --env-file .env.production ps --all 2>&1 \
             | python3 .github/scripts/annotate.py logs "containers"
-          for service in postgres api web; do
+          for service in postgres api web fake-ai; do
             docker compose --env-file .env.production logs --no-color --tail 40 "$service" 2>&1 \
               | python3 .github/scripts/annotate.py logs "$service log (last 40 lines)"
           done
 
       - name: Remove containers and volumes
         if: always()
+        env:
+          COMPOSE_FILE: docker-compose.prod.yml:loadtest/docker-compose.loadtest.yml
+          LOADTEST_RESULTS: /tmp
         run: docker compose --env-file .env.production down --volumes --remove-orphans

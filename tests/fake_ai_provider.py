@@ -10,6 +10,7 @@ against controllable behaviour, and no paid provider is ever called.
     provider.close()
 
 Also runnable as a process for load tests:  python tests/fake_ai_provider.py --port 8099 [--delay 0.3]
+(GET /stats returns {"requests": N}; loadtest/run.sh compares it with the AI budget.)
 """
 
 from __future__ import annotations
@@ -38,6 +39,16 @@ class FakeAiProvider:
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args) -> None:  # keep test output quiet
                 pass
+
+            def do_GET(self) -> None:  # noqa: N802 -- http.server API
+                # GET /stats: how many Messages API calls arrived (load tests read it).
+                with provider._lock:
+                    payload = json.dumps({"requests": provider.requests}).encode()
+                self.send_response(200 if self.path == "/stats" else 404)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
 
             def do_POST(self) -> None:  # noqa: N802 -- http.server API
                 length = int(self.headers.get("Content-Length") or 0)
