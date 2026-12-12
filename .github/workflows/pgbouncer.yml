@@ -1,0 +1,155 @@
+# PgBouncer compatibility (docs/SCALABILITY.md, "Connection pooler"). Nothing
+# here enables a pooler for any deployment: each job starts a throwaway
+# PostgreSQL 17 and a throwaway PgBouncer on its own runner, both on
+# 127.0.0.1, with credentials generated for the run, and runs
+#   1. tests/test_pooler_compat.py -- startup parameters, prepared statements,
+#      identity-context leaks, signature binding, abandoned transactions and
+#      the transport probe, through the pooler;
+#   2. the whole PostgreSQL test suite with the runtime role connected
+#      through the pooler (row-level security, identity trust, shared limits).
+# The owner (migrations, fixtures) always connects to PostgreSQL directly.
+# Runs when the database layer changes, or by hand.
+name: PgBouncer compatibility
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [development]
+    paths:
+      - app/db/**
+      - app/limits.py
+      - migrations/**
+      - tests/pg_support.py
+      - tests/test_pooler_compat.py
+      - .github/workflows/pgbouncer.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pgbouncer-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.14"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  pgbouncer:
+    name: "PgBouncer: ${{ matrix.mode }} pooling, max_prepared_statements=${{ matrix.prepared }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {mode: transaction, prepared: 200}
+          - {mode: transaction, prepared: 0}
+          - {mode: session, prepared: 0}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      POOL_MODE: ${{ matrix.mode }}
+      PREPARED: ${{ matrix.prepared }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install the hash-locked dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --require-hashes --no-deps --only-binary=:all: -r requirements-dev.lock
+
+      - name: Start PostgreSQL 17 (docker-compose.yml, roles from the bootstrap)
+        run: |
+          umask 077
+          env_file="$RUNNER_TEMP/postgres.env"
+          for name in POSTGRES_PASSWORD PHISHGUARD_OWNER_PASSWORD PHISHGUARD_APP_PASSWORD; do
+            value="$(python -c 'import secrets; print(secrets.token_urlsafe(24))')"
+            echo "::add-mask::$value"
+            printf '%s=%s\n' "$name" "$value" >> "$env_file"
+          done
+          docker compose --env-file "$env_file" up -d --wait postgres
+          . "$env_file"
+          {
+            echo "TEST_DATABASE_URL=postgresql://phishguard_owner:$PHISHGUARD_OWNER_PASSWORD@127.0.0.1:5432/phishguard_test"
+            echo "TEST_RUNTIME_DATABASE_URL=postgresql://phishguard_app:$PHISHGUARD_APP_PASSWORD@127.0.0.1:5432/phishguard_test"
+            echo "TEST_POOLER_ADMIN_URL=postgresql://postgres:$POSTGRES_PASSWORD@127.0.0.1:5432/phishguard_test"
+            echo "TEST_POOLER_URL=postgresql://phishguard_app:$PHISHGUARD_APP_PASSWORD@127.0.0.1:6432/phishguard_test"
+            echo "TEST_POOLER_MODE=$POOL_MODE"
+          } >> "$GITHUB_ENV"
+
+      - name: Install PgBouncer (PostgreSQL project's apt repository) and start it
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y --no-install-recommends pgbouncer >/dev/null
+          # The package starts a system instance; this job runs its own.
+          sudo systemctl disable --now pgbouncer >/dev/null 2>&1 || true
+          umask 077
+          dir="$RUNNER_TEMP/pgbouncer"
+          mkdir -p "$dir"
+          . "$RUNNER_TEMP/postgres.env"
+          printf '"phishguard_app" "%s"\n' "$PHISHGUARD_APP_PASSWORD" > "$dir/userlist.txt"
+          # A server pool of 3 per database and user: clients share server connections.
+          cat > "$dir/pgbouncer.ini" <<EOF
+          [databases]
+          phishguard_test = host=127.0.0.1 port=5432 dbname=phishguard_test
+          [pgbouncer]
+          listen_addr = 127.0.0.1
+          listen_port = 6432
+          unix_socket_dir =
+          auth_type = scram-sha-256
+          auth_file = $dir/userlist.txt
+          pool_mode = $POOL_MODE
+          default_pool_size = 3
+          max_client_conn = 300
+          max_prepared_statements = $PREPARED
+          logfile = $dir/pgbouncer.log
+          pidfile = $dir/pgbouncer.pid
+          EOF
+          pgbouncer -d "$dir/pgbouncer.ini"
+          sleep 1
+          echo "::notice title=pgbouncer::$(pgbouncer --version | head -1); pool_mode=$POOL_MODE; max_prepared_statements=$PREPARED; default_pool_size=3"
+
+      - name: Compatibility probes (tests/test_pooler_compat.py)
+        run: |
+          status=0
+          .venv/bin/python -m pytest -q -p no:cacheprovider -s tests/test_pooler_compat.py \
+            --junitxml="$RUNNER_TEMP/probes.xml" > "$RUNNER_TEMP/probes.log" 2>&1 || status=$?
+          grep '^POOLER-FINDING' "$RUNNER_TEMP/probes.log" | sed 's/^POOLER-FINDING \([^:]*\): /::notice title=pooler \1::/' || true
+          .venv/bin/python .github/scripts/annotate.py junit "$RUNNER_TEMP/probes.xml" || status=1
+          exit "$status"
+
+      - name: Whole PostgreSQL suite, runtime role through PgBouncer
+        if: success() || failure()
+        run: |
+          # The application sends statement_timeout as a libpq startup option.
+          # If this PgBouncer refuses the connection for it, let it drop the
+          # option instead (and say so) so the rest of the suite still runs.
+          if ! .venv/bin/python -c "import os, psycopg; psycopg.connect(os.environ['TEST_POOLER_URL'], options='-c statement_timeout=5000').close()" 2>/dev/null; then
+            echo "::warning title=pooler startup options::refused; suite runs with ignore_startup_parameters = options (statement_timeout is then NOT applied)"
+            sed -i 's/^\(\s*\)max_prepared_statements/\1ignore_startup_parameters = options\n\1max_prepared_statements/' "$RUNNER_TEMP/pgbouncer/pgbouncer.ini"
+            kill -HUP "$(cat "$RUNNER_TEMP/pgbouncer/pgbouncer.pid")"
+            sleep 1
+          fi
+          status=0
+          TEST_RUNTIME_DATABASE_URL="$TEST_POOLER_URL" TEST_RUNTIME_THROUGH_POOLER=1 \
+            .venv/bin/python -m pytest -q -p no:cacheprovider -rs --junitxml="$RUNNER_TEMP/suite.xml" || status=$?
+          .venv/bin/python .github/scripts/annotate.py junit "$RUNNER_TEMP/suite.xml" || status=1
+          exit "$status"
+
+      - name: PgBouncer and PostgreSQL logs on failure
+        if: failure()
+        run: |
+          tail -n 40 "$RUNNER_TEMP/pgbouncer/pgbouncer.log" | python3 .github/scripts/annotate.py logs "pgbouncer log (last 40 lines)"
+          docker compose --env-file "$RUNNER_TEMP/postgres.env" logs --no-color --tail 40 postgres 2>&1 \
+            | python3 .github/scripts/annotate.py logs "postgres log (last 40 lines)"
+
+      - name: Stop PgBouncer and remove the database
+        if: always()
+        run: |
+          [ -f "$RUNNER_TEMP/pgbouncer/pgbouncer.pid" ] && kill "$(cat "$RUNNER_TEMP/pgbouncer/pgbouncer.pid")" || true
+          docker compose --env-file "$RUNNER_TEMP/postgres.env" down --volumes --remove-orphans

@@ -88,7 +88,11 @@ def check_test_database_urls() -> None:
         raise RuntimeError("Refusing to run: the TEST_DATABASE_URL database name must contain 'test'.")
     if RUNTIME_DATABASE_URL:
         runtime = make_url(RUNTIME_DATABASE_URL)
-        if (runtime.host, runtime.port, runtime.database) != (owner.host, owner.port, owner.database):
+        # Through a pooler on the same host (.github/workflows/pgbouncer.yml)
+        # only the port differs; the pooler must forward to the same database.
+        same = ((runtime.host, runtime.database) == (owner.host, owner.database)
+                and (runtime.port == owner.port or os.environ.get("TEST_RUNTIME_THROUGH_POOLER") == "1"))
+        if not same:
             raise RuntimeError("TEST_RUNTIME_DATABASE_URL must name the same server and database as TEST_DATABASE_URL.")
         if runtime.username == owner.username:
             raise RuntimeError("TEST_RUNTIME_DATABASE_URL must use the runtime role, not the schema owner.")
