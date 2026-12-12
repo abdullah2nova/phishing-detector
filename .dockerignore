@@ -9,5 +9,6 @@
 !gunicorn.conf.py
 !alembic.ini
 !requirements.lock
+!VERSION
 **/__pycache__
 **/*.py[cod]

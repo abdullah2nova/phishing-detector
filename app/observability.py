@@ -43,6 +43,7 @@ from prometheus_client import (
 from werkzeug.exceptions import NotFound, Unauthorized
 
 from app.auth.policy import public_endpoint
+from app.version import __version__
 
 MULTIPROCESS = bool(os.environ.get("PROMETHEUS_MULTIPROC_DIR", "").strip())
 if MULTIPROCESS:
@@ -54,6 +55,10 @@ if MULTIPROCESS:
 disable_created_metrics()
 METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"})
 
+BUILD_INFO = Gauge(
+    "phishguard_build_info", "Always 1; the version label is the running release (the VERSION file).",
+    ["version"], multiprocess_mode="livemax",
+)
 HTTP_REQUESTS = Counter(
     "phishguard_http_requests_total", "HTTP requests answered, by Flask endpoint, method and status class.",
     ["endpoint", "method", "status_class"],
@@ -149,6 +154,7 @@ def init_metrics(app: Flask) -> None:
     """Record request metrics and register /metrics (enabled by METRICS_TOKEN)."""
     from app.services import threat_classifier
 
+    BUILD_INFO.labels(version=__version__).set(1)
     threat_classifier.set_ai_event_sink(record_ai_call)
     limiter = app.extensions.get("rate_limiter")
     if limiter is not None:

@@ -48,7 +48,7 @@ COPY --from=build /opt/venv /opt/venv
 # Application code stays owned by root: the service user can read it, not change it.
 COPY app ./app
 COPY migrations ./migrations
-COPY config.py wsgi.py gunicorn.conf.py alembic.ini ./
+COPY config.py wsgi.py gunicorn.conf.py alembic.ini VERSION ./
 # Compile once at build time: the container's filesystem can then be read-only.
 RUN python -m compileall -q /app /opt/venv
 

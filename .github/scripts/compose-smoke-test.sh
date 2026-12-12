@@ -127,7 +127,9 @@ has_series phishguard_http_requests_total 'endpoint="analyze.analyze_message_rou
     || fail "analysis requests missing from the metrics"
 has_series phishguard_rate_limit_decisions_total 'scope="analysis"' 'outcome="allowed"' \
     || fail "rate-limit decisions missing from the metrics"
-echo "ok: $(grep -c '^phishguard_' "$work/metrics.txt") phishguard series"
+version="$(tr -d '\r\n' < VERSION)"
+has_series phishguard_build_info "version=\"$version\"" || fail "the API does not report release $version"
+echo "ok: $(grep -c '^phishguard_' "$work/metrics.txt") phishguard series; release $version"
 
 step "Proxy rate limit (analysis zone)"
 limited=0

@@ -116,6 +116,7 @@ message content. `endpoint` is the Flask endpoint name (a fixed set, or
 
 | Metric | Type | Labels | Meaning |
 |---|---|---|---|
+| `phishguard_build_info` | gauge | `version` | Always 1. `version` is the running release (`VERSION`, e.g. `1.0.0-rc.1`; `unknown` if the file is missing or malformed): check it after a deploy or rollback |
 | `phishguard_http_requests_total` | counter | `endpoint`, `method`, `status_class` | Requests answered (`2xx`, `4xx`, `5xx`, ...) |
 | `phishguard_http_request_duration_seconds` | histogram | `endpoint` | Time from the first `before_request` hook to the response |
 | `phishguard_unhandled_exceptions_total` | counter | — | Requests that ended in a 500 |
