@@ -1,0 +1,200 @@
+# Continuous integration. Builds and tests only: there is no deployment
+# workflow, and nothing here needs a repository secret. Every credential is
+# generated per run for throwaway containers and masked in the log.
+name: CI
+
+on:
+  push:
+    branches: [development, main]
+  pull_request:
+  workflow_dispatch:
+
+# Least privilege: the token can read the repository and nothing else.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.14"
+  NODE_VERSION: "24"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  repository:
+    name: Whitespace and secret scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the secret scan reads the whole history
+          persist-credentials: false
+
+      - name: Whitespace errors in the tracked tree
+        run: git diff --check "$(git hash-object -t tree /dev/null)" HEAD
+
+      - name: Secret scan of the full history (gitleaks)
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" \
+            zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git /repo --redact --no-banner --verbose
+
+  backend:
+    name: Backend (pytest with PostgreSQL 17, migrations, pip-audit)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install the hash-locked dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --require-hashes --no-deps --only-binary=:all: -r requirements-dev.lock
+          .venv/bin/pip check
+
+      - name: Start PostgreSQL 17 (docker-compose.yml, roles from the bootstrap)
+        run: |
+          umask 077
+          env_file="$RUNNER_TEMP/postgres.env"
+          for name in POSTGRES_PASSWORD PHISHGUARD_OWNER_PASSWORD PHISHGUARD_APP_PASSWORD; do
+            value="$(python -c 'import secrets; print(secrets.token_urlsafe(24))')"
+            echo "::add-mask::$value"
+            printf '%s=%s\n' "$name" "$value" >> "$env_file"
+          done
+          docker compose --env-file "$env_file" up -d --wait postgres
+          . "$env_file"
+          base="127.0.0.1:5432"
+          {
+            echo "TEST_DATABASE_URL=postgresql://phishguard_owner:$PHISHGUARD_OWNER_PASSWORD@$base/phishguard_test"
+            echo "TEST_RUNTIME_DATABASE_URL=postgresql://phishguard_app:$PHISHGUARD_APP_PASSWORD@$base/phishguard_test"
+            echo "CI_DATABASE_URL=postgresql://phishguard_app:$PHISHGUARD_APP_PASSWORD@$base/phishguard"
+            echo "CI_MIGRATION_DATABASE_URL=postgresql://phishguard_owner:$PHISHGUARD_OWNER_PASSWORD@$base/phishguard"
+          } >> "$GITHUB_ENV"
+
+      - name: Migrations on an empty database (upgrade, drift check, round trip)
+        env:
+          APP_ENV: development
+          FLASK_SKIP_DOTENV: "1"
+        run: |
+          export DATABASE_URL="$CI_DATABASE_URL" MIGRATION_DATABASE_URL="$CI_MIGRATION_DATABASE_URL"
+          flask() { .venv/bin/flask --app wsgi "$@"; }
+          flask db upgrade
+          flask db check
+          flask db downgrade base
+          flask db upgrade
+          flask db current
+          flask db status
+
+      - name: Test suite (PostgreSQL tests must run, not skip)
+        run: |
+          .venv/bin/python -m pytest -q -p no:cacheprovider -rs --junitxml="$RUNNER_TEMP/pytest.xml"
+          .venv/bin/python - "$RUNNER_TEMP/pytest.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          suites = [root] if root.tag == "testsuite" else list(root)
+          skipped = sum(int(s.get("skipped", 0)) for s in suites)
+          total = sum(int(s.get("tests", 0)) for s in suites)
+          print(f"{total} tests, {skipped} skipped")
+          sys.exit(1 if skipped else 0)
+          PY
+
+      - name: Known vulnerabilities in the runtime lock (pip-audit)
+        run: |
+          python -m venv "$RUNNER_TEMP/audit"
+          "$RUNNER_TEMP/audit/bin/pip" install --quiet pip-audit==2.10.1
+          "$RUNNER_TEMP/audit/bin/pip-audit" --require-hashes --disable-pip -r requirements.lock
+          "$RUNNER_TEMP/audit/bin/pip-audit" --require-hashes --disable-pip -r requirements-dev.lock
+
+      - name: PostgreSQL log on failure
+        if: failure()
+        run: docker compose --env-file "$RUNNER_TEMP/postgres.env" logs postgres
+
+  frontend:
+    name: Frontend (Vitest, tsc, ESLint, build, npm audit)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run build
+      - name: Known vulnerabilities (npm audit)
+        run: npm audit
+
+  docker:
+    name: Docker images and production-like stack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      COMPOSE_FILE: docker-compose.prod.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Lint Dockerfiles (hadolint)
+        run: |
+          for file in Dockerfile frontend/Dockerfile; do
+            echo "--- $file"
+            docker run --rm -i \
+              hadolint/hadolint:v2.16.1@sha256:e34c5043282e5d76212d5aff8e0cf002fb9348d6ccf19bd487b4a4675a16ff6d \
+              hadolint --failure-threshold warning - < "$file"
+          done
+
+      - name: Throwaway TLS certificates and settings for this run
+        run: |
+          sh docker/tls/generate-local-certs.sh
+          umask 077
+          gen() { python3 -c "import secrets; print(secrets.token_urlsafe($1))"; }
+          for spec in POSTGRES_PASSWORD:32 PHISHGUARD_OWNER_PASSWORD:32 PHISHGUARD_APP_PASSWORD:32 \
+                      SECRET_KEY:48 DB_IDENTITY_KEY:32; do
+            value="$(gen "${spec#*:}")"
+            echo "::add-mask::$value"
+            printf '%s=%s\n' "${spec%%:*}" "$value" >> .env.production
+          done
+          echo "DB_IDENTITY_KEY_ID=ci1" >> .env.production
+          admin_password="$(gen 24)"
+          echo "::add-mask::$admin_password"
+          printf '%s\n' "$admin_password" > "$RUNNER_TEMP/admin-password"
+
+      - name: Validate both compose files
+        run: |
+          docker compose --env-file .env.production config --quiet
+          POSTGRES_PASSWORD=x PHISHGUARD_OWNER_PASSWORD=x PHISHGUARD_APP_PASSWORD=x \
+            docker compose -f docker-compose.yml config --quiet
+
+      - name: Build the images
+        run: docker compose --env-file .env.production build api web
+
+      - name: Start and smoke-test the stack
+        run: sh .github/scripts/compose-smoke-test.sh "$RUNNER_TEMP/admin-password"
+
+      - name: Container logs on failure
+        if: failure()
+        run: docker compose --env-file .env.production logs --no-color
+
+      - name: Remove containers and volumes
+        if: always()
+        run: docker compose --env-file .env.production down --volumes --remove-orphans

@@ -25,7 +25,7 @@ COPY requirements.lock /tmp/requirements.lock
 # lock byte for byte. --only-binary: wheels only, so no compiler is needed
 # and nothing is built from source at install time.
 RUN python -m venv /opt/venv \
- && /opt/venv/bin/pip install --require-hashes --no-deps --only-binary=:all: -r /tmp/requirements.lock
+ && /opt/venv/bin/pip install --no-cache-dir --require-hashes --no-deps --only-binary=:all: -r /tmp/requirements.lock
 
 # --- runtime ----------------------------------------------------------------
 FROM ${PYTHON_IMAGE} AS runtime
