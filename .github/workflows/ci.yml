@@ -43,7 +43,7 @@ jobs:
           status=0
           docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" -v "$report_dir:/report" \
             zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
-            git /repo --redact --no-banner --exit-code 0 \
+            git /repo --redact --no-banner --exit-code 0 --gitleaks-ignore-path /repo/.gitleaksignore \
             --report-format json --report-path /report/findings.json || status=$?
           [ "$status" -eq 0 ] || { echo "::error title=gitleaks::gitleaks did not run (exit $status)"; exit "$status"; }
           python3 .github/scripts/annotate.py gitleaks "$report_dir/findings.json"

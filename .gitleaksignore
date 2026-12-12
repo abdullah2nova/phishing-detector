@@ -1,0 +1,9 @@
+# Reviewed gitleaks findings that are not secrets. One fingerprint per line
+# (commit:file:rule:line), so the exception covers exactly that finding and
+# nothing added later. Review every new entry; never add a real credential.
+#
+# "Quiet-Harbor-Signal-1907" is a made-up password for throwaway accounts in
+# the disposable test databases and in the console's mocked API tests. It
+# opens nothing.
+2991785a5a886e402be911f7feee6f9ea4cd656b:tests/pg_support.py:generic-api-key:73
+2991785a5a886e402be911f7feee6f9ea4cd656b:frontend/src/test/accountAdmin.test.tsx:generic-api-key:139
