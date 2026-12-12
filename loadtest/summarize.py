@@ -2,8 +2,8 @@
 
     python3 loadtest/summarize.py RESULTS_DIR
 
-RESULTS_DIR holds what run.sh collected: locust_stats.csv and statuses.json
-(Locust), metrics-before.txt / metrics-after.txt (the API's Prometheus
+RESULTS_DIR holds what run.sh collected: locust_stats.csv, statuses.json and
+timeline.csv (Locust), metrics-before.txt / metrics-after.txt (the API's Prometheus
 endpoint, summed over workers), run.json (profile, fault, timings, budgets,
 fake-provider counts), resources.csv (docker stats) and db.csv
 (pg_stat_activity). Writes summary.md and summary.json there.
@@ -112,6 +112,57 @@ def read_db(path: Path) -> dict[str, int]:
             "active_max": max(r[1] for r in rows), "idle_in_transaction_max": max(r[2] for r in rows)}
 
 
+def read_timeline(path: Path) -> list[tuple[float, str, str, float]]:
+    if not path.exists():
+        return []
+    with path.open(newline="", encoding="utf-8") as handle:
+        return [(float(r["time"]), r["name"], r["status"], float(r["ms"])) for r in csv.DictReader(handle)]
+
+
+def is_error(code: str) -> bool:
+    """A failure a client would notice: a connection error or a 5xx (429 is a limit doing its job)."""
+    return code == "error" or code.startswith("5")
+
+
+def percentile(values: list[float], fraction: float) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    return ordered[min(len(ordered) - 1, int(round(fraction * (len(ordered) - 1))))]
+
+
+def minute_breakdown(timeline: list[tuple[float, str, str, float]], start: float) -> list[dict]:
+    """Requests, latency and errors per minute of the run: where a ramp or spike starts to hurt."""
+    minutes: dict[int, list[tuple[str, float]]] = defaultdict(list)
+    for completed, _name, code, ms in timeline:
+        minutes[int((completed - start) // 60)].append((code, ms))
+    return [{"minute": m, "requests": len(rows), "rps": round(len(rows) / 60, 2),
+             "p50_ms": round(percentile([ms for _, ms in rows], 0.50)),
+             "p95_ms": round(percentile([ms for _, ms in rows], 0.95)),
+             "errors": sum(1 for code, _ in rows if is_error(code))}
+            for m, rows in sorted(minutes.items()) if m >= 0]
+
+
+def fault_effects(timeline: list[tuple[float, str, str, float]], on: float, off: float) -> dict:
+    """When clients noticed the fault and how long they kept noticing it after it ended."""
+    after_on = [row for row in timeline if row[0] >= on]
+    errors = [row for row in after_on if is_error(row[2])]
+    db_successes = [row for row in timeline if row[0] >= off and row[2].startswith("2")
+                    and row[1] not in ("GET /health/live",)]
+    ready = [row for row in timeline if row[0] >= off and row[1] == "GET /health/ready" and row[2] == "200"]
+    window = [row for row in timeline if on <= row[0] <= off]
+    return {
+        "fault_seconds": round(off - on, 1),
+        "first_error_after_s": round(errors[0][0] - on, 1) if errors else None,
+        "errors": len(errors),
+        "errors_stopped_after_fault_end_s": round(max(0.0, errors[-1][0] - off), 1) if errors else 0.0,
+        "first_success_after_fault_end_s": round(db_successes[0][0] - off, 1) if db_successes else None,
+        "ready_again_after_fault_end_s": round(ready[0][0] - off, 1) if ready else None,
+        "requests_during_fault": len(window),
+        "slowest_during_fault_ms": round(max((row[3] for row in window), default=0.0)),
+    }
+
+
 def main() -> int:
     results = Path(sys.argv[1])
     run = json.loads((results / "run.json").read_text(encoding="utf-8"))
@@ -138,6 +189,12 @@ def main() -> int:
             "p99_ms": row["99%"], "max_ms": round(float(row["Max Response Time"])),
         })
 
+    timeline = read_timeline(results / "timeline.csv")
+    errors_total = sum(n for code, n in codes.items() if is_error(code))
+    requests_total = sum(codes.values())
+    fault = (fault_effects(timeline, run["fault_on"], run["fault_off"])
+             if run.get("fault_on") and run.get("fault_off") else None)
+
     ai_calls = deltas(before, after, "phishguard_ai_calls_total")
     fake_calls = run["fake_ai_after"] - run["fake_ai_before"]
     windows = run["end"] // 60 - run["start"] // 60 + 1
@@ -150,6 +207,9 @@ def main() -> int:
         "p50_ms": aggregate.get("50%"), "p95_ms": aggregate.get("95%"), "p99_ms": aggregate.get("99%"),
         "max_ms": round(float(aggregate.get("Max Response Time", 0) or 0)),
         "status_codes": dict(sorted(codes.items())),
+        "error_rate_percent": round(100 * errors_total / requests_total, 2) if requests_total else 0.0,
+        "per_minute": minute_breakdown(timeline, run["start"]),
+        "fault_effects": fault,
         "endpoints": endpoints,
         "rate_limit_decisions": deltas(before, after, "phishguard_rate_limit_decisions_total"),
         "rate_limit_backend_errors": deltas(before, after, "phishguard_rate_limit_backend_errors_total"),
@@ -198,6 +258,14 @@ def main() -> int:
         *(f"| {e['name']} | {e['requests']} | {e['failures']} | {e['rps']} | {e['p50_ms']} | {e['p95_ms']} | "
           f"{e['p99_ms']} | {e['max_ms']} |" for e in endpoints),
         "",
+        f"- Error rate (5xx and connection errors; 429 excluded): {summary['error_rate_percent']} %",
+        f"- Fault effects: {fault}" if fault else "- Fault effects: no timed fault",
+        "",
+        "| Minute | Requests | req/s | p50 ms | p95 ms | Errors |",
+        "|---:|---:|---:|---:|---:|---:|",
+        *(f"| {m['minute']} | {m['requests']} | {m['rps']} | {m['p50_ms']} | {m['p95_ms']} | {m['errors']} |"
+          for m in summary["per_minute"]),
+        "",
         f"- Rate-limit decisions: {summary['rate_limit_decisions']}; backend errors: "
         f"{summary['rate_limit_backend_errors'] or 'none'}",
         f"- AI calls: {ai_calls or 'none'} (fake provider received {fake_calls}; budget {per_minute}/min, "
@@ -223,6 +291,14 @@ def main() -> int:
         print(f"::notice title={title} AI and limits::AI calls {ai_calls or 'none'} = fake {fake_calls} "
               f"(budget {per_minute}/min x {windows}); skipped {summary['ai_skipped'] or 'none'}; "
               f"limits {summary['rate_limit_decisions']}; backend errors {summary['rate_limit_backend_errors'] or 'none'}")
+        print(f"::notice title={title} endpoints::" + "; ".join(
+            f"{e['name']} n={e['requests']} p50/p95/p99={e['p50_ms']}/{e['p95_ms']}/{e['p99_ms']} max={e['max_ms']}"
+            for e in endpoints))
+        print(f"::notice title={title} per minute::error rate {summary['error_rate_percent']} %; " + "; ".join(
+            f"m{m['minute']} {m['rps']}/s p50 {m['p50_ms']} p95 {m['p95_ms']} err {m['errors']}"
+            for m in summary["per_minute"]))
+        if fault:
+            print(f"::notice title={title} fault effects::{fault}")
         resources = "; ".join(f"{s} cpu avg {r['cpu_avg_percent']}% max {r['cpu_max_percent']}% mem {r['memory_max_mib']} MiB"
                               for s, r in summary["resources"].items())
         print(f"::notice title={title} resources::{resources or 'not sampled'}; db {summary['database'] or 'not sampled'}")

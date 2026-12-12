@@ -14,6 +14,7 @@ through registration with a random address under loadtest.invalid.
 
 from __future__ import annotations
 
+import csv
 import ipaddress
 import itertools
 import json
@@ -21,6 +22,7 @@ import os
 import random
 import secrets
 import threading
+import time
 from collections import Counter
 
 from locust import HttpUser, LoadTestShape, between, events, task
@@ -52,14 +54,19 @@ def next_client_ip() -> str:
         return str(_network.network_address + next(_next_host))
 
 
-# --- per-status accounting (written to $RESULTS_DIR/statuses.json) ---------
+# --- per-status accounting and timeline (written to $RESULTS_DIR) -----------
+# statuses.json: count per "endpoint status". timeline.csv: one row per
+# request (completion time, endpoint, status, milliseconds), from which
+# summarize.py measures when a fault was noticed and how long recovery took.
 statuses: Counter[str] = Counter()
+timeline: list[tuple[float, str, str, float]] = []
 
 
 @events.request.add_listener
-def _count_status(name, response, exception, **_kwargs):
+def _count_status(name, response, exception, response_time=0.0, **_kwargs):
     code = "error" if exception and response is None else str(getattr(response, "status_code", 0) or "error")
     statuses[f"{name} {code}"] += 1
+    timeline.append((time.time(), name, code, float(response_time or 0.0)))
 
 
 @events.quitting.add_listener
@@ -68,6 +75,10 @@ def _write_statuses(environment, **_kwargs):
     if directory:
         with open(os.path.join(directory, "statuses.json"), "w", encoding="utf-8") as handle:
             json.dump(dict(sorted(statuses.items())), handle, indent=1)
+        with open(os.path.join(directory, "timeline.csv"), "w", encoding="utf-8", newline="") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(("time", "name", "status", "ms"))
+            writer.writerows((f"{t:.3f}", n, c, f"{ms:.1f}") for t, n, c, ms in timeline)
 
 
 def check(response, *expected):

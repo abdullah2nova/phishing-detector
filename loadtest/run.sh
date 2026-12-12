@@ -15,6 +15,8 @@
 #                          host; the shared limiter fails closed (iptables)
 #            db-pause      freeze the PostgreSQL container for the same window:
 #                          connections stay open but nothing answers
+#            db-stop       stop PostgreSQL for the same window (connections
+#                          are closed and refused), then start it again
 #
 # Prerequisites: the stack from docker-compose.prod.yml initialised the
 # documented way (database, migrations, identity key: docs/DEPLOYMENT.md, or
@@ -33,9 +35,9 @@
 # exit status. Nothing is uploaded anywhere.
 set -eu
 
-profile="${1:?usage: sh loadtest/run.sh PROFILE [none|db-latency|db-partition|db-pause]}"
+profile="${1:?usage: sh loadtest/run.sh PROFILE [none|db-latency|db-partition|db-pause|db-stop]}"
 fault="${2:-none}"
-case "$fault" in none|db-latency|db-partition|db-pause) ;; *) echo "unknown fault: $fault" >&2; exit 2 ;; esac
+case "$fault" in none|db-latency|db-partition|db-pause|db-stop) ;; *) echo "unknown fault: $fault" >&2; exit 2 ;; esac
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
@@ -81,6 +83,7 @@ clear_fault() {
         db-latency) netns tc qdisc del dev eth0 root 2>/dev/null || true ;;
         db-partition) while netns iptables -D INPUT -p tcp --dport 5432 -j DROP 2>/dev/null; do :; done ;;
         db-pause) dc unpause postgres >/dev/null 2>&1 || true ;;
+        db-stop) dc up -d --wait postgres >/dev/null 2>&1 || true ;;
     esac
 }
 cleanup() {
@@ -94,7 +97,7 @@ echo "== Stack with the load-test overlay (fake AI provider, Locust)"
 dc build --quiet locust
 dc up -d --wait fake-ai api
 [ "$(ready)" = 200 ] || { echo "the API is not ready (initialise the stack first)" >&2; exit 1; }
-if [ "$fault" != none ] && [ "$fault" != db-pause ]; then
+if [ "$fault" = db-latency ] || [ "$fault" = db-partition ]; then
     pg_pid="$(docker inspect -f '{{.State.Pid}}' "$(dc ps -q postgres)")"
 fi
 
@@ -126,18 +129,21 @@ case "$fault" in
         echo "== Fault: +${DB_LATENCY_MS:-20} ms on every packet PostgreSQL sends (whole run)"
         netns tc qdisc add dev eth0 root netem delay "${DB_LATENCY_MS:-20}ms"
         ;;
-    db-partition|db-pause)
+    db-partition|db-pause|db-stop)
         echo "== Fault: $fault from ${fault_at}s for ${fault_seconds}s"
         (
             sleep "$fault_at"
-            if [ "$fault" = db-partition ]; then
-                netns iptables -I INPUT -p tcp --dport 5432 -j DROP
-            else
-                dc pause postgres >/dev/null
-            fi
+            case "$fault" in
+                db-partition) netns iptables -I INPUT -p tcp --dport 5432 -j DROP ;;
+                db-pause) dc pause postgres >/dev/null ;;
+                db-stop) dc stop -t 10 postgres >/dev/null 2>&1 ;;
+            esac
+            date +%s.%N | cut -c1-14 > "$results/fault-on"
             echo "   fault on at $(date +%T)"
             sleep "$fault_seconds"
             clear_fault
+            # For db-stop this is when PostgreSQL is healthy again (dc up --wait).
+            date +%s.%N | cut -c1-14 > "$results/fault-off"
             echo "   fault off at $(date +%T)"
         ) &
         fault_pid=$!
@@ -172,6 +178,8 @@ fake_after="$(fake_requests)"
 cat > "$results/run.json" <<EOF
 {"profile": "$profile", "fault": "$fault", "start": $start, "end": $end, "locust_exit": $locust_status,
  "fake_ai_before": $fake_before, "fake_ai_after": $fake_after, "ai_max_calls_per_minute": $budget,
- "fault_at": $fault_at, "fault_seconds": $fault_seconds}
+ "fault_at": $fault_at, "fault_seconds": $fault_seconds,
+ "fault_on": $(cat "$results/fault-on" 2>/dev/null || echo null),
+ "fault_off": $(cat "$results/fault-off" 2>/dev/null || echo null)}
 EOF
 python3 loadtest/summarize.py "$results"

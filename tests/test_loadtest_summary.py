@@ -87,5 +87,49 @@ class SummaryInvariants(unittest.TestCase):
         self.assertIn("slowest request", problems[0])
 
 
+class FaultTimeline(unittest.TestCase):
+    """Detection and recovery times come from the per-request timeline."""
+
+    def load(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("summarize_under_test", SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_detection_and_recovery_times(self) -> None:
+        summarize = self.load()
+        on, off = 1_000.0, 1_030.0
+        timeline = [(990.0, "POST /api/analyze", "200", 50.0),
+                    (1_004.0, "POST /api/analyze", "200", 60.0),
+                    (1_006.5, "POST /api/analyze", "503", 9_000.0),   # first client to notice
+                    (1_020.0, "GET /health/ready", "503", 10.0),
+                    (1_031.0, "GET /health/live", "200", 2.0),       # liveness never needs the database
+                    (1_033.0, "POST /api/url-check", "503", 4_000.0),  # last failure, 3 s after the fault
+                    (1_034.0, "GET /health/ready", "200", 15.0),
+                    (1_035.5, "POST /api/analyze", "200", 80.0)]
+        effects = summarize.fault_effects(timeline, on, off)
+        self.assertEqual(effects["first_error_after_s"], 6.5)
+        self.assertEqual(effects["errors"], 3)
+        self.assertEqual(effects["errors_stopped_after_fault_end_s"], 3.0)
+        self.assertEqual(effects["ready_again_after_fault_end_s"], 4.0)
+        self.assertEqual(effects["first_success_after_fault_end_s"], 4.0)
+        self.assertEqual(effects["requests_during_fault"], 3)
+        self.assertEqual(effects["slowest_during_fault_ms"], 9_000)
+
+    def test_a_fault_nobody_noticed(self) -> None:
+        effects = self.load().fault_effects([(1_010.0, "GET /health/ready", "200", 5.0)], 1_000.0, 1_030.0)
+        self.assertIsNone(effects["first_error_after_s"])
+        self.assertEqual(effects["errors_stopped_after_fault_end_s"], 0.0)
+
+    def test_per_minute_breakdown(self) -> None:
+        rows = [(100.0 + i, "GET /health/live", "200", float(i)) for i in range(60)]
+        rows += [(170.0, "POST /api/analyze", "500", 900.0)]
+        minutes = self.load().minute_breakdown(rows, 100.0)
+        self.assertEqual([(m["minute"], m["requests"], m["errors"]) for m in minutes], [(0, 60, 0), (1, 1, 1)])
+        self.assertEqual(minutes[1]["p95_ms"], 900)
+
+
 if __name__ == "__main__":
     unittest.main()
