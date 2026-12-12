@@ -74,6 +74,7 @@ them, and Docker Desktop does not.
 | `db-latency` | `tc netem delay DB_LATENCY_MS` (default 20 ms) on every packet PostgreSQL sends | a database further away |
 | `db-partition` | `iptables DROP` on port 5432 for 30 s, from 20 s | a vanished host or network partition; the shared limiter is unreachable |
 | `db-pause` | `docker compose pause postgres` for the same window | a frozen server that keeps connections open (R23 in SECURITY.md) |
+| `db-stop` | `docker compose stop postgres` (10 s grace) for the same window, then `up --wait` | a database outage and restart: connections are closed, new ones refused |
 
 ## 4. What every run records and checks
 
@@ -84,7 +85,11 @@ them, and Docker Desktop does not.
 - `/metrics` before and after (rate-limit decisions, backend errors, AI
   calls, skips and tokens, unhandled exceptions);
 - `docker stats` (CPU, memory) and `pg_stat_activity` (connections of the
-  runtime role) every ~2 s.
+  runtime role) every ~2 s;
+- a timeline of every request (`timeline.csv`: time, endpoint, status,
+  duration), from which `summarize.py` derives a per-minute breakdown and,
+  for fault runs, when the first error came, how many requests failed, and
+  how long after the fault ended errors stopped and the API was ready again.
 
 `loadtest/summarize.py` writes `summary.md` and fails the run if:
 - there was an unhandled exception;
@@ -115,8 +120,10 @@ docker compose -f docker-compose.prod.yml -f loadtest/docker-compose.loadtest.ym
     --env-file .env.production down --volumes --remove-orphans   # LOADTEST_RESULTS=/tmp in the environment
 ```
 
-On GitHub: **Actions → Benchmark → Run workflow**, with a profile and a fault.
-It runs only on that runner's own containers, with throwaway settings, and
+On GitHub: **Actions → Benchmark → Run workflow**, with a profile and a fault
+(or `all`), or push a commit to `development` whose message contains
+`[benchmark]`, which runs all ten profile/fault pairs on separate runners.
+It runs only on each runner's own containers, with throwaway settings, and
 writes the summary to the run page.
 
 Do not point `loadtest/` at a shared, staging or production system: the
@@ -224,9 +231,123 @@ Between the two runs:
 - **Shared runners vary.** Treat single runs as indications, and compare
   medians of several runs before drawing conclusions.
 
-### 6.3 Not yet measured
+### 6.3 Full set: CI run 49010507869 (commit `26ad3ed`, 2026-12-12)
 
-The `normal`, `ramp`, `spike` and `sustained` profiles, and the `db-latency`
-and `db-pause` faults, exist but have not been run. They start by hand from
-the Benchmark workflow. A run against the intended production platform is
-also needed before launch.
+Every profile and fault, one runner each (4 vCPU, 15 GiB RAM, Docker 28.0.4).
+All ten jobs passed the checks in § 4. The limiter fix in migration 0006
+(SCALABILITY.md § 3) came after this run; none of these runs crossed a window
+boundary under concurrency on one bucket, so the fix does not change them.
+
+| Profile / fault | Requests | req/s | p50 | p95 | p99 | max | Errors (5xx) | Status codes |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| `normal` / none | 1 082 | 6.02 | 13 ms | 320 ms | 330 ms | 368 ms | 0 | 200 × 1 064, 201 × 18 |
+| `ramp` / none | 4 610 | 15.35 | 10 ms | 83 ms | 320 ms | 548 ms | 0 | 200 × 4 520, 201 × 90 |
+| `spike` / none | 2 220 | 12.33 | 20 ms | 2 000 ms | 4 000 ms | 5 037 ms | 0 | 200 × 2 130, 201 × 90 |
+| `sustained` / none (15 min) | 10 936 | 12.15 | 11 ms | 89 ms | 330 ms | 370 ms | 0 | 200 × 10 900, 201 × 36 |
+| `saturation` / none | 14 316 | 475.91 | 9 ms | 14 ms | 21 ms | 1 028 ms | 0 | 200 × 60, 201 × 5, 429 × 14 251 |
+| `fault` / none (baseline) | 489 | 4.89 | 11 ms | 320 ms | 330 ms | 364 ms | 0 | 200 × 476, 201 × 13 |
+| `normal` / db-latency (20 ms per packet) | 969 | 5.38 | 440 ms | 840 ms | 880 ms | 988 ms | 0 | 200 × 951, 201 × 18 |
+| `fault` / db-partition | 387 | 3.87 | 14 ms | 5 200 ms | 19 000 ms | 22 475 ms | 24 (6.2 %) | 200 × 350, 201 × 13, 503 × 24 |
+| `fault` / db-pause | 367 | 3.67 | 17 ms | 6 400 ms | 30 000 ms | 30 339 ms | 10 (2.7 %) | 200 × 344, 201 × 13, 503 × 10 |
+| `fault` / db-stop | 496 | 4.96 | 9 ms | 320 ms | 370 ms | 513 ms | 129 (26 %) | 200 × 354, 201 × 13, 503 × 129 |
+
+Fault effects, from the request timeline (seconds; "after end" counts from
+the moment `run.sh` finished clearing the fault):
+
+| Fault | Fault window | First error after start | Failed requests | Slowest during fault | Errors stopped after end | First success after end | Ready again after end |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| db-partition (`iptables DROP`) | 30.0 | 6.9 | 24 | 22.5 | 0.6 | 0.0 | 0.0 |
+| db-pause (frozen, connections open) | 30.1 | 5.8 | 10 | 29.7 | 0.0 | 0.0 | 0.0 |
+| db-stop (stopped, then restarted) | 35.7 ¹ | 0.7 | 129 | 0.4 | 0.0 | 0.2 | 0.4 |
+
+¹ Includes about 5.7 s for PostgreSQL to start and report healthy.
+
+Rate limits and AI budget:
+
+| Run | AI calls (all reached the fake provider) | Budget for the windows spanned | Analyses that skipped AI (minute budget spent) | Limit decisions | Limiter backend errors |
+|---|---:|---:|---:|---|---|
+| normal | 120 | 120 (4 × 30) | 175 | 524 allowed | none |
+| ramp | 176 | 180 (6 × 30) | 950 | 2 224 allowed | none |
+| spike | 104 | 120 (4 × 30) | 461 | 1 065 allowed | none |
+| sustained | 480 | 480 (16 × 30) | 2 216 | 5 388 allowed | none |
+| saturation | 0 (URL checks only) | — | — | 60 allowed, 14 252 denied | none |
+| db-latency | 120 | 120 (4 × 30) | 122 | 486 allowed | none |
+| db-partition | 63 | 90 (3 × 30) | 2 | 158 allowed | 15, all `closed` |
+| db-pause | 69 | 90 (3 × 30) | 20 | 164 allowed | 8, all `closed` |
+| db-stop | 64 | 90 (3 × 30) | 13 | 155 allowed | 79, all `closed` |
+
+Resources (mean / max CPU, % of one core; max memory; runtime-role
+connections from `pg_stat_activity`):
+
+| Run | API | PostgreSQL | DB connections (max) |
+|---|---|---|---:|
+| normal | 9.4 / 43.3 %, 308 MiB | 3.3 / 8.3 %, 62 MiB | 4 |
+| ramp | 24.0 / 120.3 %, 282 MiB | 6.0 / 16.1 %, 85 MiB | 6 |
+| spike | 29.1 / 372.9 %, 550 MiB | 7.9 / 31.0 %, 90 MiB | 8 |
+| sustained | 17.9 / 116.6 %, 310 MiB | 5.5 / 13.2 %, 84 MiB | 5 |
+| saturation | 204.1 / 229.9 %, 184 MiB | 32.4 / 79.0 %, 60 MiB | 5 |
+| db-latency | 13.3 / 60.5 %, 205 MiB | 4.5 / 10.3 %, 85 MiB | 8 |
+| db-partition | 5.2 / 31.8 %, 288 MiB | 2.3 / 8.1 %, 94 MiB | 13 |
+| db-pause | 7.4 / 109.3 %, 209 MiB | 2.3 / 11.5 %, 75 MiB | 8 |
+| db-stop | 11.3 / 101.4 %, 332 MiB | 2.3 / 8.2 %, 65 MiB | 7 |
+
+What these show (measured on this runner, not capacity figures):
+- **Ramp:** latency did not bend up to the top step (100 clients, about
+  30 requests/s): p95 fell from 324 ms in the first minute (dominated by
+  analyses waiting 300 ms for the fake AI) to 64 ms at the top, as more
+  analyses skipped AI once the minute budget was spent.
+- **Spike:** no request failed, but the jump to 100 clients pushed p95 to
+  2.5 s in the spike minute, and registration (one Argon2id hash each) to a
+  p50 of 2.3 s. The API used up to 3.7 cores and 550 MiB. Password hashing,
+  not the database (31 % of a core at most), was the bottleneck. p95 was
+  back to 331 ms the minute after.
+- **Sustained:** 15 minutes at about 12 requests/s with p95 between 64 and
+  91 ms in every minute after the first, no errors, and memory flat at about
+  310 MiB (workers are recycled after 1 000 requests).
+- **AI budget:** never exceeded in any run. Normal, db-latency and sustained
+  used exactly the budget of every window they spanned.
+- **db-latency:** 20 ms added to every packet from PostgreSQL raised the
+  median from 13 to 440 ms (requests make several round trips), with no
+  errors.
+- **db-stop:** the API failed fast. A stopped server refuses connections, so
+  requests got a 503 in at most 0.4 s and the API served requests again
+  0.2 s after PostgreSQL was back. Pooled connections to the old server were
+  replaced without a restart (`pool_pre_ping`).
+- **db-pause:** the frozen server still acknowledged TCP, so the API's
+  keepalives and `DB_TCP_USER_TIMEOUT_MS` did not fire, and the database's
+  own `statement_timeout` cannot run while it is frozen. Requests that held a
+  connection waited for the whole freeze (up to 29.7 s, inside nginx's 35 s
+  `proxy_read_timeout`). The first 503 came 5.8 s into the freeze, which
+  fits the 5 s `DB_CONNECT_TIMEOUT` for a new connection (not traced per
+  request). `/health/live` stayed fast (p99 7 ms). This is accepted
+  risk R23.
+- **Saturation:** the run stayed inside one window, and exactly 60 requests
+  got through.
+
+### 6.4 `take()` contention, local microbenchmark (2026-12-12)
+
+A Windows laptop with PostgreSQL 17 on the same machine, calling
+`PostgresRateLimiter.take()` from N threads for 4 s (one connection each,
+limits too high to refuse). This shows how the limiter behaves when many
+requests share one row, which in production happens only for the global AI
+budget buckets.
+
+| Buckets per call | Threads | calls/s | p50 | p95 | p99 |
+|---|---:|---:|---:|---:|---:|
+| one per thread (no sharing) | 1 / 8 / 16 | 576 / 1 064 / 1 044 | 1.6 / 4.4 / 8.9 ms | 2.9 / 28.6 / 52.6 ms | 3.4 / 66.4 / 98.8 ms |
+| one bucket shared by all | 1 / 8 / 16 | 605 / 804 / 742 | 1.6 / 2.5 / 2.8 ms | 2.8 / 20.0 / 34.2 ms | 3.5 / 106.6 / 327.7 ms |
+| shared + own (like an AI reservation) | 1 / 8 / 16 | 668 / 842 / 665 | 1.4 / 2.8 / 3.9 ms | 2.6 / 18.4 / 48.4 ms | 3.0 / 157.6 / 658.2 ms |
+
+A shared row serialises its callers: throughput stops growing and the tail
+grows with concurrency. Every analysis reserves AI budget (two global rows
+and one per-account row), even after the minute budget is spent. This did
+not limit any CI run (PostgreSQL stayed under a third of a core), but it is
+the first thing to revisit if analysis traffic grows by an order of
+magnitude ([SCALABILITY.md](SCALABILITY.md) § 5).
+
+### 6.5 Not yet measured
+
+- Any run against the intended production platform or a managed database.
+- Several API instances behind one load balancer.
+- Repeated runs to give medians: each profile above ran once, and shared
+  runners vary by about 25 % between runs (§ 6.2).

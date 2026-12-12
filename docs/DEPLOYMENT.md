@@ -118,6 +118,10 @@ done by the operator who owns the hosting account.
 
 ## 4. Releases
 
+The release gates, version rules and the operator sign-off for each release
+are in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md). The current release
+candidate is `1.0.0-rc.1` (the `VERSION` file); it has not been deployed.
+
 1. Back up (or confirm a recent restorable backup / PITR window).
 2. Build and test the images in CI; deploy by image digest.
 3. **Releases without migrations:** roll the API and console out normally.
@@ -132,6 +136,9 @@ done by the operator who owns the hosting account.
    the schema, either restore the pre-release backup into a new database or
    run `flask db downgrade <previous revision>` after reading its guard
    conditions in [DATABASE_OPERATIONS.md](DATABASE_OPERATIONS.md).
+6. **Confirm what is running** after a deploy or a rollback:
+   `phishguard_build_info{version="…"}` on every instance's `/metrics`, and
+   `flask --app wsgi db status` for the schema revision.
 
 ## 5. Sizing
 
@@ -141,7 +148,10 @@ done by the operator who owns the hosting account.
   (`ARGON2_MEMORY_COST_KIB`). The default 2 × 4 fits in 1 GiB.
 - Database connections: instances × workers × (`DB_POOL_SIZE` +
   `DB_MAX_OVERFLOW`) (default 2 × 10 = 20 per instance) must stay below the
-  server's limit, leaving room for operator jobs.
+  server's limit, leaving room for operator jobs. Do not put PgBouncer in
+  front with the default settings: it refuses the application's
+  connections ([SCALABILITY.md § 4.1](SCALABILITY.md#41-connection-poolers-pgbouncer)).
+  Lower the pool sizes or add database capacity instead.
 - Rate limits and AI budgets are shared by every worker and instance through
   PostgreSQL, and fail closed (`RATE_LIMIT_FAILURE_MODE=closed`). The nginx
   limits apply per nginx instance. Still set the AI provider's own spending
@@ -221,8 +231,13 @@ limited to `contents: read`):
   database partition, each checked for uncontrolled errors, AI budget
   overruns and latency bounds ([PERFORMANCE.md](PERFORMANCE.md)).
 
-Longer benchmarks run only when started by hand
-(`.github/workflows/benchmark.yml`).
+Two more workflows run only on their own runners, with throwaway settings:
+- `.github/workflows/benchmark.yml`: every load profile and fault, started
+  by hand or by a commit to `development` whose message contains
+  `[benchmark]` ([PERFORMANCE.md](PERFORMANCE.md));
+- `.github/workflows/pgbouncer.yml`: the PostgreSQL suite and the pooler
+  probes through a throwaway PgBouncer, when the database layer changes
+  ([SCALABILITY.md § 4.1](SCALABILITY.md#41-connection-poolers-pgbouncer)).
 
 ## 8. Before a public launch (not done here)
 

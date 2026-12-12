@@ -14,7 +14,7 @@ Guard is not deployed anywhere.
 | State | Where it lives | Shared across workers and instances |
 |---|---|---|
 | Analyses, accounts, sessions, audit events | PostgreSQL | yes |
-| Request limits (per IP, per account, per sign-in scope) | PostgreSQL, schema `phishguard_limits` (migration 0005) | yes |
+| Request limits (per IP, per account, per sign-in scope) | PostgreSQL, schema `phishguard_limits` (migrations 0005, 0006) | yes |
 | AI budgets (per minute, per day, per account per day) | PostgreSQL, same counters | yes |
 | Metrics | per-worker files in `PROMETHEUS_MULTIPROC_DIR`, merged per instance | per instance (each instance is a scrape target) |
 | nginx `limit_req` zones | nginx memory | per nginx instance |
@@ -64,13 +64,14 @@ enforcement.
 `phishguard_limits.take(buckets, limits, windows)` is a `SECURITY DEFINER`
 function. The runtime role can execute it but cannot touch the table.
 
-1. Each bucket is `HMAC-SHA256(key derived from SECRET_KEY, "<window start>|<scope key>")`.
-   No IP address, user ID or email address is stored, logged or used as a
-   metric label.
-2. The windows are fixed and aligned to the epoch, using the database clock,
-   so every instance agrees on them whatever its own clock says.
-3. Rows are inserted or locked in a fixed order (`ORDER BY bucket`), so two
+1. Each bucket is `HMAC-SHA256(key derived from SECRET_KEY, "<window length>|<scope key>")`:
+   one row per bucket, reused from window to window. No IP address, user ID
+   or email address is stored, logged or used as a metric label.
+2. Rows are inserted or locked in a fixed order (`ORDER BY bucket`), so two
    requests that share buckets cannot deadlock.
+3. Only then is the database clock read. The windows are fixed and aligned
+   to the epoch, so every instance agrees on them whatever its own clock
+   says, and a row's window never moves backwards.
 4. If any bucket is full, nothing is counted and the function returns which
    one. Otherwise every bucket is incremented. A refused attempt therefore
    costs the client nothing extra, and AI budgets are never half-taken.
@@ -79,6 +80,59 @@ function. The runtime role can execute it but cannot touch the table.
 
 Fixed windows allow up to twice a limit across a window boundary. This is
 accepted risk R1 in [SECURITY.md](SECURITY.md).
+
+**Defect found and fixed (migration 0006, 2026-12-12).** Migration 0005 read
+the clock *before* waiting for the row locks. Near a window boundary, a
+caller with a stale time could get the lock after another caller had moved
+the row into the next window. It then treated the row as empty, allowed the
+request and moved the row back, and the next caller did the reverse.
+Concurrent callers kept resetting the counter: 16 threads against a limit of
+10 per 1 s window were allowed 79–101 requests in about three windows,
+instead of at most 40. Nothing in the earlier tests or load runs crossed a
+boundary under concurrency on one bucket, so they could not see it.
+Migration 0006 reads the clock after the locks are held and never moves a
+window backwards. `TestWindowBoundariesAndContention` fails on the 0005 body
+(79 > 40) and passes on 0006.
+
+### Algorithm review (2026-12-12)
+
+The phase asked whether fixed windows should be replaced. The evidence:
+
+| | Fixed window (kept) | Sliding-window counter | Token bucket / GCRA | Sliding log |
+|---|---|---|---|---|
+| Boundary burst | up to 2 × limit (measured: 5 + 5 within 0.5 s for a limit of 5) | about 1 × limit (approximation) | the configured burst, then the refill rate | none |
+| Rows and writes per call | one row per bucket, one update | one row (two counts), one update | one row (a timestamp), one update | one row per request |
+| Lock contention on a shared bucket | serialises on the row (§ 6.4 of PERFORMANCE.md) | same | same | same plus more rows |
+| Atomic multi-bucket, all or none | yes (one function) | possible, more SQL | possible, more SQL | expensive |
+| Daily AI budget semantics | an exact cap per UTC day | approximate | continuous refill: no calendar-day cap | exact |
+| Operational complexity | lowest; one function, tested | moderate (new migration, new tests) | moderate; limits become rate + burst | high (table grows with traffic) |
+
+**Recommendation: keep fixed windows** (with the 0006 fix). Replacing them
+would not materially improve protection:
+- the 2 × burst is bounded and measured. Per IP it is smoothed first by
+  nginx `limit_req` (a leaky bucket: 30/min, burst 10 for analysis; 20/min,
+  burst 10 for sign-in);
+- sign-in bursts also meet Argon2id cost and the per-account lockout;
+- for AI cost, the per-day budget doubles at a day boundary only within the
+  30-per-minute budget, so a day boundary adds at most about 30 calls, and
+  the provider's own spend limit is the outer cap;
+- every alternative keeps the same row-lock contention, which is the real
+  scaling limit (below).
+
+If the boundary burst ever matters (for example a much tighter sign-in
+limit), the next step is a sliding-window counter inside the same function:
+same row, same locking, two counts instead of one. A token bucket fits
+request limits but not a calendar-day spending cap.
+
+**Contention (measured, PERFORMANCE.md § 6.4):** a bucket shared by every
+caller serialises them. In this application that happens only for the two
+global AI-budget rows, which every analysis reserves, even after the minute
+budget is spent. At 16 concurrent callers on one row, the p99 of `take()` was
+328 ms on a laptop; CI load runs never came close (PostgreSQL under a third
+of a core). If analysis traffic grows by an order of magnitude, the first
+remedy is to remember in each process, until the window ends, that the global
+minute budget is spent, and skip the reservation. It is not implemented
+because no run has needed it.
 
 ### When the counters cannot be reached
 
@@ -106,11 +160,45 @@ operations. Beyond that:
 
 - lower `DB_MAX_OVERFLOW` (the pool waits up to `DB_POOL_TIMEOUT`, 10 s, and
   then answers 503, which `tests/test_resilience.py` checks); or
-- put a connection pooler in front. The request identity is
-  transaction-local (`set_config(..., true)`), which transaction pooling
-  needs. However, `statement_timeout` is passed as a startup option, which a
-  pooler may drop. This has **not been tested**; verify both before relying
-  on a pooler.
+- put a connection pooler in front, after reading § 4.1: PgBouncer has been
+  tested, and it does **not** work with the default settings.
+
+### 4.1 Connection poolers (PgBouncer)
+
+**Decision: no connection pooler is supported, and none is enabled.**
+Transaction pooling keeps row-level security and identity trust intact, but
+it breaks other guarantees the application relies on (below). Size the
+connection budget with the formula above instead.
+
+Tested 2026-12-12 with PgBouncer 1.26.1 (PostgreSQL project apt repository)
+in front of PostgreSQL 17, in an isolated CI job
+(`.github/workflows/pgbouncer.yml`, run 49013614133): a throwaway server,
+throwaway credentials, the runtime role through the pooler, the owner
+direct. The job runs `tests/pooler_compat.py` and the whole PostgreSQL
+suite through the pooler.
+
+| Property | Transaction pooling | Session pooling | Consequence |
+|---|---|---|---|
+| `statement_timeout` sent as a libpq startup option (`DB_STATEMENT_TIMEOUT_MS`) | **refused**: `unsupported startup parameter in options: statement_timeout`; the application cannot connect | refused | With `ignore_startup_parameters = options` it connects, but **no statement timeout applies**: a blocked query holds a worker thread (the suite's timeout test fails) |
+| `ALTER ROLE phishguard_app IN DATABASE … SET statement_timeout` | applied to new server connections | applied | The pooler-safe way to set it; the application would then send `DB_STATEMENT_TIMEOUT_MS=0` |
+| psycopg's automatic prepared statements (5th execution) | **break** without `max_prepared_statements` (29 of 240 queries failed: `prepared statement "_pg3_0" already exists`, and the suite hung); work with `max_prepared_statements = 200` | work | Needs PgBouncer 1.21 or later with tracking on, or prepares disabled in the driver |
+| Transaction-local identity (`set_config(…, true)`) | ends with the transaction; never reached another client | same | Holds |
+| Session-level value set by one client of the runtime role | **visible to other clients** (10 of 10 fresh connections) | reset (`DISCARD ALL`), 0 of 10 | The application never sets these at session level and binds all four values in every transaction, so planted values granted nothing (verified). But "nothing outlives a transaction on a connection" no longer holds: two `TestConnectionPooling` tests fail by construction |
+| Signature binding (backend PID, transaction start) | constant within every transaction | same | Holds: signed contexts and capabilities verified |
+| Row-level security, identity trust, shared limits | **whole suite passed** (541 tests; only the 3 tests above failed) | to be confirmed by the job with an adequate pool | Holds |
+| Client that disappears mid-transaction | locks released in 0.01–0.02 s | same | Holds |
+| `pg_stat_ssl` transport probe (`flask db status`, readiness) | describes the pooler-to-PostgreSQL connection | same | **`transport: verified` no longer proves the application's own connection is encrypted** |
+| Server pool smaller than the application's connections | shared | **clients wait** (`query_wait_timeout`); the suite stalled with 3 | Session pooling saves no connections |
+
+What enabling a pooler would take, as a deliberate future change: set
+`statement_timeout` as a role default and stop sending it at start-up; run
+PgBouncer 1.21+ with `max_prepared_statements` (or disable driver
+prepares); require TLS with certificate verification on **both** legs
+and change the transport check to say which leg it saw; accept that
+session-level state is shared between clients (or use session pooling,
+which saves nothing); run this workflow against the exact configuration;
+then decide. Until then, the formula and pool settings above are the
+supported way to scale connections.
 
 A database host that disappears without closing connections is detected
 within about 10 s (`DB_TCP_USER_TIMEOUT_MS` and keepalives, see
@@ -165,7 +253,16 @@ production environment.
     one account moving across addresses;
   - no AI call after exhaustion;
   - runtime-role privileges on the schema.
+- `TestWindowBoundariesAndContention` (PostgreSQL): exactly 2 × limit
+  across one boundary (R1, pinned), never more than one limit per window
+  when 16 threads straddle boundaries, and overlapping bucket sets in
+  different orders under 24 threads with no deadlock, no overshoot and
+  all-or-none counting. `TestMigration` checks that 0006 changes only the
+  function body (owner, settings and grants identical; counts kept across
+  downgrade and upgrade).
 - Mutation checks for that suite:
+  - With the 0005 body of `take()`, the straddling test allows 79 where at
+    most 40 are allowed.
   - With per-process counters in place of the shared ones, 11 tests fail.
   - With the row lock removed, the concurrency tests allow 8 requests where
     the limit is 7, and make 7 AI calls where the budget is 5.

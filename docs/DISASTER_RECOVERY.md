@@ -83,6 +83,13 @@ scripts/backup/prune.sh --dir /var/backups/phishguard --keep-days 14 --keep-min 
 
 Alert when the newest backup is older than 26 hours or the job fails.
 
+**Before every release** ([RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md)):
+take a backup with `backup.sh`, check it with `restore-verify.sh` on the
+drill server, and keep it until the release is confirmed. It is the
+rollback point if a migration has to be undone by restore rather than by
+downgrade. (`1.0.0-rc.1` adds migration `0006`, which only replaces a
+function body and downgrades cleanly; DATABASE_OPERATIONS.md.)
+
 **Monthly restore drill** (on a separate, non-production server):
 
 ```bash
@@ -120,6 +127,7 @@ Record how long it took: that is your measured RTO for the restore step.
 | `DB_IDENTITY_KEY` | Signed-in requests fail closed (readiness `identity_trust` not enforced) | Generate a new key, `identity-key install`, deploy it, `identity-key retire` the old ID. No data is lost |
 | `SECRET_KEY` | CSRF tokens and rate-limit bucket names change | Set a new one and redeploy: users reload the console; counters restart |
 | Database passwords | Application cannot connect | `ALTER ROLE ... PASSWORD` as the superuser, update the secret store |
+| `METRICS_TOKEN` | Scrapes answer 401; nothing else changes | Set a new token in the secret store and in the scraper, redeploy |
 
 ## 4. Rehearsal results
 

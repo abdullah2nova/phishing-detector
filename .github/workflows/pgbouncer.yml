@@ -9,6 +9,13 @@
 #      through the pooler (row-level security, identity trust, shared limits).
 # The owner (migrations, fixtures) always connects to PostgreSQL directly.
 # Runs when the database layer changes, or by hand.
+#
+# Each configuration asserts the behaviour documented in docs/SCALABILITY.md
+# § 4.1 (findings of 2026-12-12, PgBouncer 1.26.1): the startup "options"
+# are refused; automatic prepared statements need max_prepared_statements;
+# transaction pooling shares session-level state between clients. Tests
+# that cannot pass behind a pooler by construction are deselected below,
+# each with its reason; everything else must pass.
 name: PgBouncer compatibility
 
 on:
@@ -41,14 +48,23 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {mode: transaction, prepared: 200}
-          - {mode: transaction, prepared: 0}
-          - {mode: session, prepared: 0}
+          # Transaction pooling with prepared-statement tracking: the whole suite.
+          - {mode: transaction, prepared: 200, pool: 3, suite: true, expect_prepared: work}
+          # Without tracking, psycopg's prepared statements collide and the
+          # suite hangs: probes only, asserting that they break.
+          - {mode: transaction, prepared: 0, pool: 3, suite: false, expect_prepared: break}
+          # Session pooling only works with a server pool as large as every
+          # client connection (no saving); with 3 the suite waits forever.
+          # 60 leaves room under PostgreSQL's max_connections (100) for the owner's direct connections.
+          - {mode: session, prepared: 0, pool: 60, suite: true, expect_prepared: work}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 25
     env:
       POOL_MODE: ${{ matrix.mode }}
       PREPARED: ${{ matrix.prepared }}
+      POOL_SIZE: ${{ matrix.pool }}
+      TEST_POOLER_EXPECT_OPTIONS: refused
+      TEST_POOLER_EXPECT_PREPARED: ${{ matrix.expect_prepared }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -93,7 +109,7 @@ jobs:
           mkdir -p "$dir"
           . "$RUNNER_TEMP/postgres.env"
           printf '"phishguard_app" "%s"\n' "$PHISHGUARD_APP_PASSWORD" > "$dir/userlist.txt"
-          # A server pool of 3 per database and user: clients share server connections.
+          # A small server pool per database and user: clients share server connections.
           cat > "$dir/pgbouncer.ini" <<EOF
           [databases]
           phishguard_test = host=127.0.0.1 port=5432 dbname=phishguard_test
@@ -104,7 +120,7 @@ jobs:
           auth_type = scram-sha-256
           auth_file = $dir/userlist.txt
           pool_mode = $POOL_MODE
-          default_pool_size = 3
+          default_pool_size = $POOL_SIZE
           max_client_conn = 300
           max_prepared_statements = $PREPARED
           logfile = $dir/pgbouncer.log
@@ -112,7 +128,7 @@ jobs:
           EOF
           pgbouncer -d "$dir/pgbouncer.ini"
           sleep 1
-          echo "::notice title=pgbouncer::$(pgbouncer --version | head -1); pool_mode=$POOL_MODE; max_prepared_statements=$PREPARED; default_pool_size=3"
+          echo "::notice title=pgbouncer::$(pgbouncer --version | head -1); pool_mode=$POOL_MODE; max_prepared_statements=$PREPARED; default_pool_size=$POOL_SIZE"
 
       - name: Compatibility probes (tests/pooler_compat.py)
         run: |
@@ -124,20 +140,26 @@ jobs:
           exit "$status"
 
       - name: Whole PostgreSQL suite, runtime role through PgBouncer
-        if: success() || failure()
+        if: matrix.suite && (success() || failure())
         run: |
-          # The application sends statement_timeout as a libpq startup option.
-          # If this PgBouncer refuses the connection for it, let it drop the
-          # option instead (and say so) so the rest of the suite still runs.
-          if ! .venv/bin/python -c "import os, psycopg; psycopg.connect(os.environ['TEST_POOLER_URL'], options='-c statement_timeout=5000').close()" 2>/dev/null; then
-            echo "::warning title=pooler startup options::refused; suite runs with ignore_startup_parameters = options (statement_timeout is then NOT applied)"
-            sed -i 's/^\(\s*\)max_prepared_statements/\1ignore_startup_parameters = options\n\1max_prepared_statements/' "$RUNNER_TEMP/pgbouncer/pgbouncer.ini"
-            kill -HUP "$(cat "$RUNNER_TEMP/pgbouncer/pgbouncer.pid")"
-            sleep 1
+          # PgBouncer refuses the application's statement_timeout startup
+          # option (asserted by the probes). Let it drop the option so the rest
+          # of the suite can run; the timeout is then NOT applied, which is why
+          # a pooler needs a role default instead (SCALABILITY.md § 4.1).
+          sed -i 's/^\(\s*\)max_prepared_statements/\1ignore_startup_parameters = options\n\1max_prepared_statements/' "$RUNNER_TEMP/pgbouncer/pgbouncer.ini"
+          kill -HUP "$(cat "$RUNNER_TEMP/pgbouncer/pgbouncer.pid")"
+          sleep 1
+          # Deselected by construction, each documented in SCALABILITY.md § 4.1:
+          deselect="--deselect tests/test_resilience.py::TestDatabaseFailures::test_a_blocked_table_hits_the_statement_timeout_not_the_worker_timeout"  # its timeout travels in the dropped option
+          if [ "$POOL_MODE" = transaction ]; then
+            # One client's session-level values stay on the shared server connection.
+            deselect="$deselect --deselect tests/test_row_level_security.py::TestConnectionPooling::test_the_context_ends_with_the_transaction"
+            deselect="$deselect --deselect tests/test_row_level_security.py::TestConnectionPooling::test_rollbacks_and_exceptions_leave_nothing_behind"
           fi
           status=0
+          # shellcheck disable=SC2086 # word splitting of $deselect is intended
           TEST_RUNTIME_DATABASE_URL="$TEST_POOLER_URL" TEST_RUNTIME_THROUGH_POOLER=1 \
-            .venv/bin/python -m pytest -q -p no:cacheprovider -rs --junitxml="$RUNNER_TEMP/suite.xml" || status=$?
+            .venv/bin/python -m pytest -q -p no:cacheprovider -rs $deselect --junitxml="$RUNNER_TEMP/suite.xml" || status=$?
           # One line with every failed test: per-failure annotations are capped per step.
           .venv/bin/python - "$RUNNER_TEMP/suite.xml" <<'PY'
           import sys, xml.etree.ElementTree as ET
