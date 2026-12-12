@@ -40,7 +40,10 @@ URLS = (
 )
 
 _network = ipaddress.ip_network("10.64.0.0/10")
-_next_host = itertools.count(1)
+# A random starting point per run: the per-IP counters live in PostgreSQL and
+# outlast a run, so a run that reused the previous run's addresses within the
+# same minute would inherit its spent budgets (seen in CI as stray 429s).
+_next_host = itertools.count(1 + secrets.randbelow(_network.num_addresses - 1_000_000))
 _lock = threading.RLock()  # re-entered: SaturationUser.on_start -> next_client_ip
 
 
