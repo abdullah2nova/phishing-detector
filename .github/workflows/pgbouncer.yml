@@ -2,7 +2,7 @@
 # here enables a pooler for any deployment: each job starts a throwaway
 # PostgreSQL 17 and a throwaway PgBouncer on its own runner, both on
 # 127.0.0.1, with credentials generated for the run, and runs
-#   1. tests/test_pooler_compat.py -- startup parameters, prepared statements,
+#   1. tests/pooler_compat.py (named explicitly; plain pytest skips the file) -- startup parameters, prepared statements,
 #      identity-context leaks, signature binding, abandoned transactions and
 #      the transport probe, through the pooler;
 #   2. the whole PostgreSQL test suite with the runtime role connected
@@ -20,7 +20,7 @@ on:
       - app/limits.py
       - migrations/**
       - tests/pg_support.py
-      - tests/test_pooler_compat.py
+      - tests/pooler_compat.py
       - .github/workflows/pgbouncer.yml
 
 permissions:
@@ -114,12 +114,12 @@ jobs:
           sleep 1
           echo "::notice title=pgbouncer::$(pgbouncer --version | head -1); pool_mode=$POOL_MODE; max_prepared_statements=$PREPARED; default_pool_size=3"
 
-      - name: Compatibility probes (tests/test_pooler_compat.py)
+      - name: Compatibility probes (tests/pooler_compat.py)
         run: |
           status=0
-          .venv/bin/python -m pytest -q -p no:cacheprovider -s tests/test_pooler_compat.py \
+          .venv/bin/python -m pytest -q -p no:cacheprovider -s tests/pooler_compat.py \
             --junitxml="$RUNNER_TEMP/probes.xml" > "$RUNNER_TEMP/probes.log" 2>&1 || status=$?
-          grep '^POOLER-FINDING' "$RUNNER_TEMP/probes.log" | sed 's/^POOLER-FINDING \([^:]*\): /::notice title=pooler \1::/' || true
+          grep -o 'POOLER-FINDING .*' "$RUNNER_TEMP/probes.log" | sed 's/^POOLER-FINDING \([^:]*\): /::notice title=pooler \1::/' || true
           .venv/bin/python .github/scripts/annotate.py junit "$RUNNER_TEMP/probes.xml" || status=1
           exit "$status"
 
@@ -138,6 +138,15 @@ jobs:
           status=0
           TEST_RUNTIME_DATABASE_URL="$TEST_POOLER_URL" TEST_RUNTIME_THROUGH_POOLER=1 \
             .venv/bin/python -m pytest -q -p no:cacheprovider -rs --junitxml="$RUNNER_TEMP/suite.xml" || status=$?
+          # One line with every failed test: per-failure annotations are capped per step.
+          .venv/bin/python - "$RUNNER_TEMP/suite.xml" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          cases = list(ET.parse(sys.argv[1]).getroot().iter("testcase"))
+          failed = [f"{c.get('classname', '').removeprefix('tests.')}::{c.get('name')}" for c in cases
+                    if c.find("failure") is not None or c.find("error") is not None]
+          print(f"::notice title=suite through the pooler::{len(cases)} tests, {len(failed)} failed: "
+                + (", ".join(failed) or "none")[:3800])
+          PY
           .venv/bin/python .github/scripts/annotate.py junit "$RUNNER_TEMP/suite.xml" || status=1
           exit "$status"
 

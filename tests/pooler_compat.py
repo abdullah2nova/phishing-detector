@@ -1,5 +1,9 @@
 """PgBouncer (or another pooler) between the application and PostgreSQL (opt-in).
 
+Not collected by a plain ``pytest`` run (the file name does not start with
+``test_``), because ordinary CI fails on any skipped test and these need a
+pooler. Run it by naming it: ``pytest tests/pooler_compat.py``.
+
 Runs only when TEST_POOLER_URL names the RUNTIME role on the test database
 through a pooler, next to TEST_DATABASE_URL (the owner, connected directly).
 TEST_POOLER_MODE says how the pooler hands out server connections:
