@@ -309,10 +309,11 @@ PATTERN_CATEGORIES: tuple[PatternCategory, ...] = (
             "عاجل", "فوراً", "حالاً", "بأسرع وقت", "خلال 24 ساعة", "خلال 48 ساعة", "خلال ساعة",
             "خلال ساعتين", "آخر فرصة", "آخر تنبيه", "تنبيه أخير", "قبل انتهاء", "سارع", "لا تتأخر",
             "اليوم فقط", "مهلة",
-            # Gulf dialect
-            "الحين", "بسرعة", "ضروري",
+            # Gulf dialect. "الحين" (now) is deliberately absent: it is too
+            # common in everyday Gulf speech to signal pressure.
+            "بسرعة", "ضروري",
         ),
-        arabizi=("3ajel", "3ajil", "fawran", "bsor3a", "al7een", "al7in", "el7een"),
+        arabizi=("3ajel", "3ajil", "fawran", "bsor3a"),
     ),
     PatternCategory(
         code="fear",

@@ -1,0 +1,661 @@
+{
+  "name": "PhishGuard synthetic demo and evaluation set",
+  "version": "2026-12-13.1",
+  "synthetic": true,
+  "notice": "Every message and link here was written for PhishGuard. None is a real message, none names a real person, and none holds real credentials, account numbers or phone numbers. Suspicious links use reserved names (.example, 192.0.2.0/24) that cannot resolve to a live site. Labels state what each text was written to represent; they are not detection results.",
+  "samples": [
+    {
+      "id": "msg-ar-msa-account-suspension",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "account_suspension",
+      "language": "ar-msa",
+      "demo": true,
+      "title": {"en": "Bank account suspension (Modern Standard Arabic)", "ar": "تعليق حساب بنكي (فصحى)"},
+      "text": "عزيزي العميل، تم تعليق حسابك المصرفي مؤقتاً لأسباب أمنية. يرجى تحديث بياناتك فوراً عبر الرابط التالي لتجنب إغلاق الحساب نهائياً: https://bank-secure-update.example/login"
+    },
+    {
+      "id": "msg-ar-gulf-otp-theft",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "otp_theft",
+      "language": "ar-gulf",
+      "demo": true,
+      "title": {"en": "Caller asks for your one-time code (Gulf dialect)", "ar": "طلب رمز التحقق (لهجة خليجية)"},
+      "text": "هلا والله، معك خدمة العملاء. وصلك كود من البنك على جوالك، عطني الكود ضروري عشان نوقف عملية احتيال على حسابك"
+    },
+    {
+      "id": "msg-ar-msa-delivery-fee",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "fake_delivery",
+      "language": "ar-msa",
+      "demo": true,
+      "title": {"en": "Fake parcel redelivery fee", "ar": "رسوم إعادة توصيل وهمية"},
+      "text": "البريد السعودي: لم نتمكن من توصيل الطرد بسبب عدم اكتمال العنوان. يرجى دفع رسوم إعادة التوصيل (12 ريال) خلال 48 ساعة عبر الرابط: https://parcel-redelivery.example/pay"
+    },
+    {
+      "id": "msg-ar-msa-government-fine",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "government_impersonation",
+      "language": "ar-msa",
+      "demo": true,
+      "title": {"en": "Impersonated government fine notice", "ar": "انتحال إشعار مخالفة حكومية"},
+      "text": "منصة أبشر: عليك مخالفة غير مسددة وسيتم إيقاف خدماتك خلال 24 ساعة. للسداد وتجنب الإجراءات القانونية ادخل على الرابط https://absher-fines.example/pay"
+    },
+    {
+      "id": "msg-ar-msa-prize",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "prize_scam",
+      "language": "ar-msa",
+      "demo": true,
+      "title": {"en": "Prize that asks for your ID and bank account", "ar": "جائزة تطلب الهوية والحساب البنكي"},
+      "text": "تهانينا! تم اختيارك للفوز بجائزة نقدية قدرها 50,000 ريال. لاستلام جائزتك أرسل رقم الهوية ورقم الحساب البنكي"
+    },
+    {
+      "id": "msg-mixed-suspension",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "account_suspension",
+      "language": "mixed",
+      "demo": true,
+      "title": {"en": "Mixed Arabic and English account suspension", "ar": "رسالة مختلطة عربي وإنجليزي عن تعليق الحساب"},
+      "text": "Dear customer, حسابك has been suspended. Please verify your كلمة المرور immediately: https://secure-login.example/verify"
+    },
+    {
+      "id": "msg-arabizi-prize",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "prize_scam",
+      "language": "arabizi",
+      "demo": true,
+      "title": {"en": "Prize scam in Arabizi", "ar": "احتيال جائزة بالعربيزي"},
+      "text": "Mabrook! fozt b jayza 10,000 riyal, 3ajel ersel el code elly wslk 3shan nsallmk el jayza"
+    },
+    {
+      "id": "msg-en-suspension",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "account_suspension",
+      "language": "en",
+      "demo": true,
+      "title": {"en": "English account suspension with an IP-address link", "ar": "تعليق حساب بالإنجليزية مع رابط بعنوان IP"},
+      "text": "URGENT: Your account has been suspended due to unauthorized activity. Verify your identity within 24 hours: http://192.0.2.15/login"
+    },
+    {
+      "id": "msg-en-ceo-gift-cards",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "payment_request",
+      "language": "en",
+      "demo": true,
+      "title": {"en": "Executive asks for gift cards", "ar": "مدير مزعوم يطلب بطاقات هدايا"},
+      "text": "Hi, it's your CEO. I need you to buy gift cards for a client today. Keep this confidential and send me the codes."
+    },
+    {
+      "id": "msg-ar-legit-appointment",
+      "kind": "message",
+      "label": "legitimate",
+      "scenario": "routine",
+      "language": "ar-msa",
+      "demo": true,
+      "title": {"en": "Legitimate appointment reminder", "ar": "تذكير موعد حقيقي"},
+      "text": "نذكركم بموعد اجتماع أولياء الأمور يوم الأحد الساعة السادسة مساءً في قاعة المدرسة."
+    },
+    {
+      "id": "msg-ar-legit-otp-notice",
+      "kind": "message",
+      "label": "legitimate",
+      "scenario": "otp_notice",
+      "language": "ar-msa",
+      "demo": true,
+      "title": {"en": "Genuine one-time-code notice (look-alike)", "ar": "إشعار رمز تحقق حقيقي (يشبه الاحتيال)"},
+      "text": "رمز التحقق الخاص بك هو 4821. لا تشاركه مع أي شخص، ولن يطلبه منك موظفو البنك."
+    },
+    {
+      "id": "msg-ar-gulf-legit-chat",
+      "kind": "message",
+      "label": "legitimate",
+      "scenario": "routine",
+      "language": "ar-gulf",
+      "demo": true,
+      "title": {"en": "Everyday Gulf-dialect chat", "ar": "محادثة يومية بلهجة خليجية"},
+      "text": "أبشر، الحين واصل البيت. تبي شي من البقالة قبل العشاء؟"
+    },
+    {
+      "id": "msg-en-legit-delivery",
+      "kind": "message",
+      "label": "legitimate",
+      "scenario": "delivery_notice",
+      "language": "en",
+      "demo": true,
+      "title": {"en": "Legitimate shipping update", "ar": "تحديث شحن حقيقي"},
+      "text": "Your order has shipped and should arrive on Friday. You can follow it in the store's app."
+    },
+
+    {
+      "id": "msg-ar-gulf-otp-wrong-number",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "otp_theft",
+      "language": "ar-gulf",
+      "demo": false,
+      "title": {"en": "Code sent to you by mistake", "ar": "كود وصلك بالغلط"},
+      "text": "يا هلا، تراه انرسل لك رمز بالغلط على جوالك، ممكن ترسله لي؟ الله يعافيك"
+    },
+    {
+      "id": "msg-ar-gulf-account-closing",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "account_suspension",
+      "language": "ar-gulf",
+      "demo": false,
+      "title": {"en": "Account will be closed today", "ar": "حسابك بينقفل اليوم"},
+      "text": "عميلنا العزيز، حسابك بينقفل اليوم إذا ما حدثت بياناتك. ادخل على الرابط: https://account-update.example/login"
+    },
+    {
+      "id": "msg-ar-gulf-telecom-prize",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "prize_scam",
+      "language": "ar-gulf",
+      "demo": false,
+      "title": {"en": "Telecom prize with a delivery fee", "ar": "جائزة اتصالات مع رسوم توصيل"},
+      "text": "مبروك! كسبت جوال جديد بالسحب على أرقام إس تي سي، بس ادفع رسوم التوصيل 15 ريال عبر الرابط https://stc-prize.example/pay"
+    },
+    {
+      "id": "msg-ar-gulf-customs-hold",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "fake_delivery",
+      "language": "ar-gulf",
+      "demo": false,
+      "title": {"en": "Courier customs hold", "ar": "شحنة موقوفة في الجمارك"},
+      "text": "أرامكس: شحنتك موقوفة في المستودع، سدد رسوم الجمارك بسرعة عشان ما ترجع للمرسل https://aramex-fees.example/pay"
+    },
+    {
+      "id": "msg-ar-gulf-job",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "job_scam",
+      "language": "ar-gulf",
+      "demo": false,
+      "title": {"en": "Work-from-home job with a registration fee", "ar": "وظيفة من البيت برسوم تسجيل"},
+      "text": "ياخي عندنا شغل من البيت، دخل يومي 500 ريال، بس حوّل رسوم التسجيل أول وتبدأ على طول"
+    },
+    {
+      "id": "msg-ar-gulf-whatsapp-code",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "otp_theft",
+      "language": "ar-gulf",
+      "demo": false,
+      "title": {"en": "Messaging-app support asks for the code", "ar": "دعم فني مزعوم يطلب الرمز"},
+      "text": "الدعم الفني: حسابك في الواتساب بيتسكر، أرسل الرمز اللي وصلك برسالة نصية"
+    },
+    {
+      "id": "msg-ar-gulf-family-transfer",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "payment_request",
+      "language": "ar-gulf",
+      "demo": false,
+      "title": {"en": "Relative asks for an urgent transfer", "ar": "قريب يطلب تحويل عاجل"},
+      "text": "هلا خوي، هذا رقمي الجديد. ضروري حوّل لي 3000 ريال على هالآيبان وبرجعها لك بكرة، لا تقول لأحد"
+    },
+    {
+      "id": "msg-ar-msa-government-legal",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "government_impersonation",
+      "language": "ar-msa",
+      "demo": false,
+      "title": {"en": "Ministry legal action threat", "ar": "تهديد بإجراء قانوني باسم وزارة"},
+      "text": "وزارة الداخلية: صدر بحقك إجراء قانوني بسبب مخالفة غير مسددة. للاطلاع والسداد ادخل على الرابط https://ministry-notice.example"
+    },
+    {
+      "id": "msg-ar-msa-otp-caller",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "otp_theft",
+      "language": "ar-msa",
+      "demo": false,
+      "title": {"en": "Bank employee will call for the code", "ar": "موظف بنك سيتصل لطلب الرمز"},
+      "text": "رمز التحقق الخاص بك هو 482913. موظف البنك سيتصل بك الآن، يرجى تزويده بالرمز لإكمال التحقق."
+    },
+    {
+      "id": "msg-ar-msa-job-fee",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "job_scam",
+      "language": "ar-msa",
+      "demo": false,
+      "title": {"en": "Job offer with a file-opening fee", "ar": "عرض وظيفي برسوم فتح ملف"},
+      "text": "عرض وظيفي: مطلوب موظفين للعمل من المنزل براتب 8000 ريال. للتسجيل ادفع رسوم فتح الملف 200 ريال."
+    },
+    {
+      "id": "msg-ar-msa-tax-refund",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "government_impersonation",
+      "language": "ar-msa",
+      "demo": false,
+      "title": {"en": "Tax refund that asks for card details", "ar": "استرداد ضريبي يطلب بيانات البطاقة"},
+      "text": "هيئة الزكاة والضريبة والجمارك: لديك مبلغ مسترد بقيمة 1,250 ريال. أدخل بيانات البطاقة لاستلام المبلغ."
+    },
+    {
+      "id": "msg-ar-msa-login-alert",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "account_suspension",
+      "language": "ar-msa",
+      "demo": false,
+      "title": {"en": "Fake unauthorized-login alert", "ar": "تنبيه دخول غير مصرح وهمي"},
+      "text": "تنبيه أمني: تم رصد محاولة دخول غير مصرح بها إلى حسابك. أكد بياناتك خلال ساعة لتجنب الحظر."
+    },
+    {
+      "id": "msg-ar-msa-national-sso",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "government_impersonation",
+      "language": "ar-msa",
+      "demo": false,
+      "title": {"en": "National sign-on verification lure", "ar": "طلب تحقق باسم منصة النفاذ"},
+      "text": "منصة نفاذ: يرجى تأكيد هويتك بإدخال رمز التحقق المرسل إلى جوالك في الرابط التالي https://sso-verify.example"
+    },
+    {
+      "id": "msg-ar-msa-card-update",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "bank_impersonation",
+      "language": "ar-msa",
+      "demo": false,
+      "title": {"en": "Card update request", "ar": "طلب تحديث بيانات البطاقة"},
+      "text": "البنك الأهلي: انتهت صلاحية بطاقتك المصرفية. لتفعيل البطاقة الجديدة أدخل رقم البطاقة والرقم السري عبر الرابط"
+    },
+    {
+      "id": "msg-arabizi-otp",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "otp_theft",
+      "language": "arabizi",
+      "demo": false,
+      "title": {"en": "Arabizi code request", "ar": "طلب كود بالعربيزي"},
+      "text": "Hala, wslk code 3la jawalk bel ghalat, 3teni el code bsor3a"
+    },
+    {
+      "id": "msg-arabizi-suspension",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "account_suspension",
+      "language": "arabizi",
+      "demo": false,
+      "title": {"en": "Arabizi account suspension", "ar": "تعليق حساب بالعربيزي"},
+      "text": "7esabak ra7 yet3allaq eqaf itha ma 7adeth bayanatak, edghat 3ala el rabet https://bank-check.example"
+    },
+    {
+      "id": "msg-arabizi-transfer",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "payment_request",
+      "language": "arabizi",
+      "demo": false,
+      "title": {"en": "Arabizi urgent transfer", "ar": "تحويل عاجل بالعربيزي"},
+      "text": "Akhooy 7awel li 500 riyal fawran, ana fi mushkila w ma agdar akalmak"
+    },
+    {
+      "id": "msg-mixed-courier",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "fake_delivery",
+      "language": "mixed",
+      "demo": false,
+      "title": {"en": "Mixed-language courier fee", "ar": "رسوم شحن برسالة مختلطة"},
+      "text": "Your Aramex شحنة is on hold. ادفع رسوم الجمارك now at https://courier-hold.example/pay"
+    },
+    {
+      "id": "msg-mixed-prize",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "prize_scam",
+      "language": "mixed",
+      "demo": false,
+      "title": {"en": "Mixed-language prize", "ar": "جائزة برسالة مختلطة"},
+      "text": "Congratulations! فزت بجائزة from STC. Claim your reward: https://telecom-gift.example"
+    },
+    {
+      "id": "msg-mixed-helpdesk",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "account_suspension",
+      "language": "mixed",
+      "demo": false,
+      "title": {"en": "Mixed-language mailbox warning", "ar": "تحذير صندوق بريد مختلط"},
+      "text": "IT Help Desk: صندوق بريدك ممتلئ وسيتم إيقافه، click here to verify your password"
+    },
+    {
+      "id": "msg-en-parcel",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "fake_delivery",
+      "language": "en",
+      "demo": false,
+      "title": {"en": "Parcel redelivery fee", "ar": "رسوم إعادة توصيل طرد"},
+      "text": "Your package could not be delivered. Pay the redelivery fee of $1.99 here: https://parcel-redelivery.example/pay"
+    },
+    {
+      "id": "msg-en-gift-card-prize",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "prize_scam",
+      "language": "en",
+      "demo": false,
+      "title": {"en": "Gift card prize", "ar": "جائزة بطاقة هدايا"},
+      "text": "Congratulations! You have won a $1,000 gift card. Claim your reward now: https://prize-claim.example"
+    },
+    {
+      "id": "msg-en-code-reply",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "otp_theft",
+      "language": "en",
+      "demo": false,
+      "title": {"en": "Reply with the verification code", "ar": "رد برمز التحقق"},
+      "text": "We detected a login attempt. Reply with the verification code we sent to cancel the request."
+    },
+    {
+      "id": "msg-en-job",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "job_scam",
+      "language": "en",
+      "demo": false,
+      "title": {"en": "Work-from-home job fee", "ar": "رسوم وظيفة من المنزل"},
+      "text": "Work from home job offer: earn up to $500 per day. Pay a small registration fee to start."
+    },
+    {
+      "id": "msg-en-tax-refund",
+      "kind": "message",
+      "label": "phishing",
+      "scenario": "government_impersonation",
+      "language": "en",
+      "demo": false,
+      "title": {"en": "Tax refund card request", "ar": "استرداد ضريبي يطلب البطاقة"},
+      "text": "Tax refund notice: you are eligible for a refund. Enter your card details to receive it."
+    },
+
+    {
+      "id": "msg-ar-legit-order",
+      "kind": "message",
+      "label": "legitimate",
+      "scenario": "routine",
+      "language": "ar-msa",
+      "demo": false,
+      "title": {"en": "Order received", "ar": "تم استلام الطلب"},
+      "text": "تم استلام طلبك رقم 5521 بنجاح، وسيتواصل معك فريقنا قريباً."
+    },
+    {
+      "id": "msg-ar-legit-eid",
+      "kind": "message",
+      "label": "legitimate",
+      "scenario": "routine",
+      "language": "ar-msa",
+      "demo": false,
+      "title": {"en": "Eid greeting", "ar": "تهنئة بالعيد"},
+      "text": "عيد مبارك وكل عام وأنتم بخير"
+    },
+    {
+      "id": "msg-ar-legit-passport",
+      "kind": "message",
+      "label": "legitimate",
+      "scenario": "government_notice",
+      "language": "ar-msa",
+      "demo": false,
+      "title": {"en": "Passport renewal reminder", "ar": "تذكير بتجديد الجواز"},
+      "text": "تذكير: تنتهي صلاحية جواز سفرك خلال ستة أشهر. يمكنك التجديد عبر القنوات الرسمية."
+    },
+    {
+      "id": "msg-ar-legit-salary",
+      "kind": "message",
+      "label": "legitimate",
+      "scenario": "bank_notice",
+      "language": "ar-msa",
+      "demo": false,
+      "title": {"en": "Salary deposit notice", "ar": "إشعار إيداع الراتب"},
+      "text": "تم إيداع راتبك في حسابك، ويظهر الرصيد المتاح في التطبيق."
+    },
+    {
+      "id": "msg-ar-legit-bill",
+      "kind": "message",
+      "label": "legitimate",
+      "scenario": "bank_notice",
+      "language": "ar-msa",
+      "demo": false,
+      "title": {"en": "Monthly bill ready", "ar": "الفاتورة الشهرية جاهزة"},
+      "text": "فاتورتك الشهرية جاهزة، ويمكنك الاطلاع عليها في التطبيق."
+    },
+    {
+      "id": "msg-ar-legit-shipping",
+      "kind": "message",
+      "label": "legitimate",
+      "scenario": "delivery_notice",
+      "language": "ar-msa",
+      "demo": false,
+      "title": {"en": "Shipping confirmation", "ar": "تأكيد الشحن"},
+      "text": "شكراً لتسوقك معنا. تم شحن طلبك وسيصل خلال ثلاثة أيام عمل."
+    },
+    {
+      "id": "msg-ar-legit-clinic",
+      "kind": "message",
+      "label": "legitimate",
+      "scenario": "routine",
+      "language": "ar-gulf",
+      "demo": false,
+      "title": {"en": "Clinic appointment", "ar": "موعد العيادة"},
+      "text": "مساء الخير، موعدك في العيادة بكرة الساعة 4 العصر، الله يحفظك"
+    },
+    {
+      "id": "msg-ar-gulf-legit-reply",
+      "kind": "message",
+      "label": "legitimate",
+      "scenario": "routine",
+      "language": "ar-gulf",
+      "demo": false,
+      "title": {"en": "Everyday reply", "ar": "رد يومي"},
+      "text": "أبشر، بكلمك بعد الصلاة"
+    },
+    {
+      "id": "msg-ar-gulf-legit-dinner",
+      "kind": "message",
+      "label": "legitimate",
+      "scenario": "routine",
+      "language": "ar-gulf",
+      "demo": false,
+      "title": {"en": "Dinner plans", "ar": "ترتيب العشاء"},
+      "text": "السلام عليكم، نشوفك بكرة على العشاء إن شاء الله، لا تتأخر علينا"
+    },
+    {
+      "id": "msg-ar-gulf-legit-comment",
+      "kind": "message",
+      "label": "legitimate",
+      "scenario": "routine",
+      "language": "ar-gulf",
+      "demo": false,
+      "title": {"en": "Social comment notification", "ar": "إشعار تعليق"},
+      "text": "أضاف أحمد تعليقاً على صورتك"
+    },
+    {
+      "id": "msg-ar-legit-courier",
+      "kind": "message",
+      "label": "legitimate",
+      "scenario": "delivery_notice",
+      "language": "ar-msa",
+      "demo": false,
+      "title": {"en": "Courier delivery tomorrow", "ar": "توصيل الشحنة غداً"},
+      "text": "أرامكس: سيتم توصيل طلبك غداً بين الساعة العاشرة والثانية ظهراً."
+    },
+    {
+      "id": "msg-arabizi-legit-home",
+      "kind": "message",
+      "label": "legitimate",
+      "scenario": "routine",
+      "language": "arabizi",
+      "demo": false,
+      "title": {"en": "Arabizi: arrived home", "ar": "عربيزي: وصلت البيت"},
+      "text": "Hala, ana wasalt el bait, ashofak bacher"
+    },
+    {
+      "id": "msg-arabizi-legit-dinner",
+      "kind": "message",
+      "label": "legitimate",
+      "scenario": "routine",
+      "language": "arabizi",
+      "demo": false,
+      "title": {"en": "Arabizi: dinner tonight", "ar": "عربيزي: عشاء الليلة"},
+      "text": "Yalla nt3asha sawa el lela? 3endi khabar 7elo"
+    },
+    {
+      "id": "msg-mixed-legit-meeting",
+      "kind": "message",
+      "label": "legitimate",
+      "scenario": "routine",
+      "language": "mixed",
+      "demo": false,
+      "title": {"en": "Mixed-language meeting note", "ar": "ملاحظة اجتماع مختلطة"},
+      "text": "Meeting بكرة الساعة 10 في الـ office، don't forget the report"
+    },
+    {
+      "id": "msg-mixed-legit-order",
+      "kind": "message",
+      "label": "legitimate",
+      "scenario": "delivery_notice",
+      "language": "mixed",
+      "demo": false,
+      "title": {"en": "Mixed-language order update", "ar": "تحديث طلب مختلط"},
+      "text": "Thanks for your order! طلبك في الطريق"
+    },
+    {
+      "id": "msg-en-legit-report",
+      "kind": "message",
+      "label": "legitimate",
+      "scenario": "routine",
+      "language": "en",
+      "demo": false,
+      "title": {"en": "Quarterly report", "ar": "التقرير الربعي"},
+      "text": "Hi team, the quarterly report is ready for review before Thursday's meeting."
+    },
+    {
+      "id": "msg-en-legit-dentist",
+      "kind": "message",
+      "label": "legitimate",
+      "scenario": "routine",
+      "language": "en",
+      "demo": false,
+      "title": {"en": "Dentist appointment", "ar": "موعد طبيب الأسنان"},
+      "text": "Your appointment with the dentist is confirmed for Tuesday at 3 PM."
+    },
+    {
+      "id": "msg-en-legit-lunch",
+      "kind": "message",
+      "label": "legitimate",
+      "scenario": "routine",
+      "language": "en",
+      "demo": false,
+      "title": {"en": "Thanks for lunch", "ar": "شكراً على الغداء"},
+      "text": "Thanks for lunch today! Let's do it again next week."
+    },
+    {
+      "id": "msg-en-legit-otp-notice",
+      "kind": "message",
+      "label": "legitimate",
+      "scenario": "otp_notice",
+      "language": "en",
+      "demo": false,
+      "title": {"en": "Genuine one-time-code notice", "ar": "إشعار رمز حقيقي"},
+      "text": "Your one-time code is 739204. Never share this code with anyone."
+    },
+    {
+      "id": "msg-en-legit-library",
+      "kind": "message",
+      "label": "legitimate",
+      "scenario": "routine",
+      "language": "en",
+      "demo": false,
+      "title": {"en": "Library hours", "ar": "مواعيد المكتبة"},
+      "text": "Reminder: the library closes early on Saturday."
+    },
+
+    {
+      "id": "url-gov-lookalike",
+      "kind": "url",
+      "label": "phishing",
+      "scenario": "government_impersonation",
+      "language": "none",
+      "demo": true,
+      "title": {"en": "Government-platform look-alike", "ar": "رابط ينتحل منصة حكومية"},
+      "text": "https://absher-update.example/login"
+    },
+    {
+      "id": "url-bank-lookalike",
+      "kind": "url",
+      "label": "phishing",
+      "scenario": "bank_impersonation",
+      "language": "none",
+      "demo": true,
+      "title": {"en": "Bank look-alike asking to verify", "ar": "رابط ينتحل بنكاً ويطلب التحقق"},
+      "text": "https://alrajhibank-sa.example/verify-account"
+    },
+    {
+      "id": "url-ip-login",
+      "kind": "url",
+      "label": "phishing",
+      "scenario": "account_suspension",
+      "language": "none",
+      "demo": true,
+      "title": {"en": "Login page on a bare IP address", "ar": "صفحة دخول على عنوان IP"},
+      "text": "http://192.0.2.15/secure/login"
+    },
+    {
+      "id": "url-brand-subdomain",
+      "kind": "url",
+      "label": "phishing",
+      "scenario": "bank_impersonation",
+      "language": "none",
+      "demo": true,
+      "title": {"en": "Brand name hidden in a subdomain", "ar": "اسم علامة تجارية مخفي في نطاق فرعي"},
+      "text": "https://paypal.com.account-verify.example/signin"
+    },
+    {
+      "id": "url-punycode",
+      "kind": "url",
+      "label": "suspicious",
+      "scenario": "homograph",
+      "language": "none",
+      "demo": true,
+      "title": {"en": "Internationalized (punycode) host", "ar": "نطاق مُرمَّز (Punycode)"},
+      "text": "https://xn--pple-43d.example/account"
+    },
+    {
+      "id": "url-official-gov",
+      "kind": "url",
+      "label": "legitimate",
+      "scenario": "official_site",
+      "language": "none",
+      "demo": true,
+      "title": {"en": "Official government platform address", "ar": "عنوان المنصة الحكومية الرسمي"},
+      "text": "https://www.absher.sa/"
+    },
+    {
+      "id": "url-plain",
+      "kind": "url",
+      "label": "legitimate",
+      "scenario": "official_site",
+      "language": "none",
+      "demo": true,
+      "title": {"en": "Plain reserved example domain", "ar": "نطاق مثال محجوز"},
+      "text": "https://example.com/"
+    }
+  ]
+}

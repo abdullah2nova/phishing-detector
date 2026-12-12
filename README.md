@@ -88,13 +88,17 @@ Message Input
 
 ### Message Signals
 
-| Category | Impact | Examples |
+| Category | Weight | Examples (English · Arabic · Arabizi) |
 |----------|--------|----------|
-| Urgency tactics | High | "immediately", "within 24 hours", "final warning" |
-| Fear tactics | High | "suspended", "locked", "fraud detected", "legal action" |
-| Credential requests | Very High | "password", "verify identity", "one-time code" |
-| Financial requests | Very High | "wire transfer", "payment", "gift card", "account number" |
-| Social engineering | High | "click here", "reply now", "keep confidential" |
+| Urgency tactics | 20 | "immediately", "within 24 hours" · "عاجل", "خلال 24 ساعة", "ضروري" · "3ajel" |
+| Fear tactics | 20 | "suspended", "legal action" · "تم تعليق حسابك", "غرامة", "بينقفل" · "eqaf" |
+| Credential requests | 20 | "password", "one-time code" · "رمز التحقق", "الرقم السري", "عطني الكود" · "el code" |
+| Financial requests | 20 | "wire transfer", "gift card" · "تحويل", "رسوم", "بيانات البطاقة" · "7awel" |
+| Social engineering indicators | 20 | "click", "keep confidential" · "اضغط", "حدث بياناتك", "عبر الرابط" · "edghat" |
+| Prize or job lures | 20 | "you have won", "work from home" · "فزت", "جائزة", "عمل من المنزل" · "fozt" |
+| Impersonation indicators | 10 | "customs", "help desk" · "منصة أبشر", "البريد السعودي", "الجمارك" |
+
+Text is normalised before matching (diacritics, tatweel, letter variants, Arabic-Indic digits, invisible characters), and Arabic terms match with attached prefixes and suffixes. How the Arabic rules work and what they score on the synthetic evaluation set: [docs/ARABIC_DETECTION.md](docs/ARABIC_DETECTION.md).
 
 ## Scoring Approach
 
@@ -366,7 +370,20 @@ Analyze a message for phishing/social-engineering risk.
 }
 ```
 
-The response also carries `"type": "message"`. Each entry in `urls` is a full URL finding (see below).
+The response also carries `"type": "message"`. Each entry in `urls` is a full URL finding (see below). Fields added in `message-rules-v3` (records stored by earlier versions lack them):
+
+| Field | Meaning |
+|---|---|
+| `language` | `ar`, `en`, `mixed`, `arabizi` or `unknown` (script mix; see docs/ARABIC_DETECTION.md) |
+| `patterns.categories` | Active categories: `code`, `name`, `weight`, matched `terms`, `explanation` |
+| `recommendation_codes` | One stable code per entry of `recommendations`, for translation |
+| `assessment.basis` | `indicators` or `no_indicators` |
+| `assessment.confirmed_malicious` | Always `false`: every finding is an indicator, and PhishGuard has no source that confirms maliciousness |
+| `assessment.statement_code` | `indicators_not_proof` or `no_indicators_not_proof_of_safety` |
+| `assessment.confidence` / `confidence_source` | The AI model's confidence and `ai_model`, or both `null`: the rule layers produce no calibrated confidence |
+| `analysis.version` | `message-rules-v3` |
+
+URL findings add `confidence_basis: "deterministic_signals"`; their `confidence` counts independent rule signals and is not a model probability. `/api/url-check` responses add the same `assessment` object.
 
 #### POST /api/url-check
 Analyze a single URL **offline**. The server never requests, resolves, or follows the URL, so there is no SSRF surface. `javascript:`, `data:`, `file:` and other non-http(s) schemes, embedded credentials, whitespace and control characters are rejected with `400`.
@@ -403,6 +420,9 @@ Analyze a single URL **offline**. The server never requests, resolves, or follow
 ```
 
 `classification` is `PHISHING`, `SUSPICIOUS` or `UNKNOWN`. `UNKNOWN` means there is too little local evidence either way. It never means "safe". Scans are stored in history when `STORE_ANALYSIS_HISTORY` is enabled.
+
+#### GET /api/samples
+The guided demo's synthetic samples (messages and URLs, each with `id`, `kind`, `label`, `scenario`, `language`, `title.en`/`title.ar` and `text`), plus the dataset's `name`, `version`, `synthetic: true` and `notice`. Needs the same permission as `POST /api/analyze`. It only returns text: analysing a sample goes through `/api/analyze` or `/api/url-check` with the usual authentication, rate limits and AI budget. The labels say what each text was written to represent; they are never presented as detection results.
 
 #### GET /api/history
 Recent message analyses and URL scans, newest first. Available only when `ENABLE_HISTORY_ENDPOINTS` is true (it returns `404` otherwise, which is the production default).

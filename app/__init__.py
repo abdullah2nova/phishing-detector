@@ -119,6 +119,7 @@ def _register_blueprints(app: Flask) -> None:
     from app.routes.health_routes import health_bp
     from app.routes.history_routes import history_bp
     from app.routes.index_routes import index_bp
+    from app.routes.samples_routes import samples_bp
     from app.routes.stats_routes import stats_bp
     from app.routes.url_routes import url_bp
 
@@ -128,6 +129,7 @@ def _register_blueprints(app: Flask) -> None:
     app.register_blueprint(url_bp)
     app.register_blueprint(history_bp)
     app.register_blueprint(stats_bp)
+    app.register_blueprint(samples_bp)
     # /api/auth/session always answers, so the console can tell which mode it is in.
     app.register_blueprint(auth_bp)
     if app.config["AUTH_ENABLED"]:

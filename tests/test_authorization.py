@@ -28,6 +28,7 @@ ROLE_MATRIX = (
     ("GET", "/api/account", None, "user"),
     ("GET", "/api/history", None, "user"),
     ("GET", "/api/stats", None, "user"),
+    ("GET", "/api/samples", None, "user"),
     ("POST", "/api/url-check", {"url": "https://example.com"}, "user"),
     ("GET", "/api/stats?scope=all", None, "analyst"),
     ("GET", "/api/history?scope=all", None, "admin"),
