@@ -19,6 +19,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { to: '/analyze', label: msg('Message Analyzer'), icon: 'message', section: msg('Investigate') },
   { to: '/scan', label: msg('URL Scanner'), icon: 'link', section: msg('Investigate') },
   { to: '/history', label: msg('Analysis History'), icon: 'history', section: msg('Investigate') },
+  { to: '/demo', label: msg('Guided demo'), icon: 'sparkle', section: msg('Investigate') },
   { to: '/admin/users', label: msg('User Management'), icon: 'users', section: msg('Administration'), permission: 'users:read' },
   { to: '/admin/audit', label: msg('Audit Log'), icon: 'file-text', section: msg('Administration'), permission: 'audit:read' },
   { to: '/settings', label: msg('Settings'), icon: 'settings', section: msg('System') },

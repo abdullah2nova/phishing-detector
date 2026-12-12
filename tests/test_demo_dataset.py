@@ -61,6 +61,20 @@ class TestDatasetShape(unittest.TestCase):
             self.assertIn(scenario, scenarios)
 
 
+    def test_the_guided_demo_steps_name_served_samples(self) -> None:
+        """frontend/src/components/demo/demoSteps.ts walks through these samples."""
+        steps_file = Path(__file__).resolve().parent.parent / "frontend" / "src" / "components" / "demo" / "demoSteps.ts"
+        steps = re.findall(r"sampleId: '([^']+)',\s*kind: '(message|url)'", steps_file.read_text(encoding="utf-8"))
+        self.assertEqual(len(steps), 5)
+        served = {sample["id"]: sample for sample in demo_samples()}
+        for sample_id, kind in steps:
+            with self.subTest(sample_id=sample_id):
+                self.assertIn(sample_id, served)
+                self.assertEqual(served[sample_id]["kind"], kind)
+        labels = {served[sample_id]["label"] for sample_id, _ in steps}
+        self.assertTrue({"phishing", "legitimate"} <= labels)
+
+
 class TestDatasetSafety(unittest.TestCase):
     """No live malicious links, personal data or credentials in the synthetic set."""
 

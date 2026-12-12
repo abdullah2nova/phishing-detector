@@ -182,9 +182,14 @@ export function DashboardPage() {
               <EmptyState
                 title={t('No analyses yet')}
                 action={
-                  <Link className="btn btn--primary btn--sm" to="/analyze">
-                    {t('Analyze your first message')}
-                  </Link>
+                  <div className="row">
+                    <Link className="btn btn--primary btn--sm" to="/analyze">
+                      {t('Analyze your first message')}
+                    </Link>
+                    <Link className="btn btn--secondary btn--sm" to="/demo">
+                      <Icon name="sparkle" /> {t('Try the guided demo')}
+                    </Link>
+                  </div>
                 }
               />
             ) : (

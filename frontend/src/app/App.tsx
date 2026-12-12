@@ -16,6 +16,7 @@ import { DashboardPage } from '../pages/DashboardPage'
 import { HistoryPage } from '../pages/HistoryPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { ReportsPage } from '../pages/ReportsPage'
+import { DemoPage } from '../pages/DemoPage'
 import { ScannerPage } from '../pages/ScannerPage'
 import { SettingsPage } from '../pages/SettingsPage'
 import { ApiStatusProvider } from './ApiStatusProvider'
@@ -54,6 +55,7 @@ export function AppRoutes() {
           <Route path="analyze" element={<AnalyzerPage />} />
           <Route path="scan" element={<ScannerPage />} />
           <Route path="history" element={<HistoryPage />} />
+          <Route path="demo" element={<DemoPage />} />
           <Route path="reports" element={<ReportsPage />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="account" element={<RequireAccounts />}>

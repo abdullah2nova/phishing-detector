@@ -120,6 +120,9 @@ export function AnalyzerPage() {
                   {t('Clear')}
                 </Button>
               </div>
+              <Link className="btn btn--ghost btn--sm" to="/demo">
+                <Icon name="sparkle" /> {t('Guided demo')}
+              </Link>
             </div>
             <Notice>
               {t(
