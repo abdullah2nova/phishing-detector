@@ -60,12 +60,43 @@ def _get_flag(name: str, default: bool) -> bool:
 
 
 def _get_origins(name: str = "CORS_ORIGINS") -> tuple[str, ...]:
-    """Parse a comma-separated origin allow-list without enabling wildcards."""
+    """Parse a comma-separated origin allow-list without enabling wildcards.
+
+    Each entry must be a bare origin (scheme://host[:port]). Browsers send
+    exactly that in the Origin header, so a path, credentials or a typo could
+    never match and would only hide a misconfiguration.
+    """
     raw_origins = os.environ.get(name, "")
-    origins = tuple(origin.strip().rstrip("/") for origin in raw_origins.split(",") if origin.strip())
+    # Browsers send scheme and host in lower case.
+    origins = tuple(origin.strip().rstrip("/").lower() for origin in raw_origins.split(",") if origin.strip())
     if "*" in origins:
         raise RuntimeError(f"{name} must list explicit origins; '*' is not supported.")
+    for origin in origins:
+        if not _is_bare_origin(origin):
+            raise RuntimeError(
+                f"{name} entries must be origins such as https://console.example.com "
+                "(scheme and host, optional port; no path, query or credentials)."
+            )
     return origins
+
+
+def _is_bare_origin(origin: str) -> bool:
+    from urllib.parse import urlsplit
+
+    try:
+        parts = urlsplit(origin)
+        parts.port  # noqa: B018 -- raises ValueError for an invalid port
+    except ValueError:
+        return False
+    return (
+        parts.scheme in ("http", "https")
+        and bool(parts.hostname)
+        and "@" not in parts.netloc
+        and not parts.path
+        and not parts.query
+        and not parts.fragment
+        and origin == f"{parts.scheme}://{parts.netloc}"
+    )
 
 
 def normalize_public_base_url(raw_url: str | None) -> str | None:
@@ -610,6 +641,10 @@ class ProductionConfig(BaseConfig):
             raise RuntimeError("Production SMTP must use SMTP_SECURITY=starttls or ssl.")
         if cls.PUBLIC_BASE_URL and not cls.PUBLIC_BASE_URL.startswith("https://"):
             raise RuntimeError("PUBLIC_BASE_URL must use https in production.")
+        for setting in ("CORS_ORIGINS", "CSRF_TRUSTED_ORIGINS"):
+            if any(not origin.startswith("https://") for origin in getattr(cls, setting, ())):
+                # A plain-http origin can be impersonated by anyone on the network path.
+                raise RuntimeError(f"{setting} must list https origins only in production.")
         if not auth_enabled:
             return
         if not cls.AUTH_COOKIE_SECURE:

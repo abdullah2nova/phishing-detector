@@ -233,6 +233,26 @@ class TestProductionTransportAndKeys(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             effective_sslmode(url + "?sslmode=bogus", None)
 
+    def test_origin_allow_lists_take_bare_origins_only(self) -> None:
+        from config import _get_origins
+
+        with patch.dict(os.environ, {"CORS_ORIGINS": " HTTPS://Console.Example.com/ , http://localhost:5173"}):
+            self.assertEqual(_get_origins(), ("https://console.example.com", "http://localhost:5173"))
+        for bad in ("*", "https://console.example.com/app", "console.example.com", "ftp://x.example",
+                    "https://user:pw@x.example", "https://x.example?a=1", "https://x.example:99999", "https://"):
+            with self.subTest(value=bad), patch.dict(os.environ, {"CORS_ORIGINS": bad}), \
+                    self.assertRaises(RuntimeError) as ctx:
+                _get_origins()
+            self.assertNotIn("pw", str(ctx.exception))
+
+    def test_production_origins_must_use_https(self) -> None:
+        for setting in ("CORS_ORIGINS", "CSRF_TRUSTED_ORIGINS"):
+            with self.subTest(setting=setting), self.assertRaises(RuntimeError) as ctx:
+                self._production(**{setting: ("https://ok.example", "http://console.example")}).validate()
+            self.assertIn(setting, str(ctx.exception))
+        self._production(CORS_ORIGINS=("https://console.example",),
+                         CSRF_TRUSTED_ORIGINS=("https://console.example",)).validate()
+
     def test_secret_key_must_be_a_real_separate_key(self) -> None:
         identity_key = secrets.token_urlsafe(32)
         cases = {
