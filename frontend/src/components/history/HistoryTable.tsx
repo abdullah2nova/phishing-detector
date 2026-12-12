@@ -1,5 +1,8 @@
 import type { KeyboardEvent } from 'react'
+import { useSamples } from '../../app/samples'
+import { useI18n } from '../../i18n/i18n'
 import type { HistoryRecord } from '../../types/api'
+import { SampleBadge } from '../demo/SampleParts'
 import { RiskBadge } from '../ui/RiskBadge'
 import { Timestamp } from '../ui/Timestamp'
 import { RecordTypeLabel } from './RecordTypeLabel'
@@ -19,6 +22,8 @@ interface HistoryTableProps {
  */
 export function HistoryTable({ records, selectedId, onSelect, relativeTime = false, caption }: HistoryTableProps) {
   const interactive = Boolean(onSelect)
+  const { t } = useI18n()
+  const { sampleFor } = useSamples()
 
   function handleKeyDown(event: KeyboardEvent<HTMLTableRowElement>, record: HistoryRecord) {
     if (event.key === 'Enter' || event.key === ' ') {
@@ -33,17 +38,19 @@ export function HistoryTable({ records, selectedId, onSelect, relativeTime = fal
         <caption className="visually-hidden">{caption}</caption>
         <thead>
           <tr>
-            <th scope="col">Time</th>
-            <th scope="col" className="col--wide-only">Type</th>
-            <th scope="col">Subject</th>
-            <th scope="col">Risk</th>
+            <th scope="col">{t('Time')}</th>
+            <th scope="col" className="col--wide-only">{t('Type')}</th>
+            <th scope="col">{t('Subject')}</th>
+            <th scope="col">{t('Risk')}</th>
             <th scope="col" className="num">
-              Score
+              {t('Score')}
             </th>
           </tr>
         </thead>
         <tbody>
-          {records.map((record) => (
+          {records.map((record) => {
+            const sample = sampleFor(record.type === 'url' ? record.url : record.message)
+            return (
             <tr
               key={record.id}
               aria-current={interactive && record.id === selectedId ? 'true' : undefined}
@@ -62,13 +69,15 @@ export function HistoryTable({ records, selectedId, onSelect, relativeTime = fal
                 <div className={`table__subject${record.type === 'url' ? ' mono' : ''}`} dir="auto">
                   {recordSubject(record)}
                 </div>
+                {sample && <SampleBadge sample={sample} />}
               </td>
               <td>
                 <RiskBadge level={recordLevel(record)} />
               </td>
               <td className="num">{recordScore(record)}</td>
             </tr>
-          ))}
+            )
+          })}
         </tbody>
       </table>
     </div>

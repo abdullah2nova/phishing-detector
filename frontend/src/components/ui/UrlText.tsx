@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useI18n } from '../../i18n/i18n'
 import { defangUrl } from '../../utils/text'
 import { Button } from './Button'
 
@@ -9,6 +10,7 @@ import { Button } from './Button'
  */
 export function UrlText({ url, allowCopy = true }: { url: string; allowCopy?: boolean }) {
   const [copied, setCopied] = useState(false)
+  const { t } = useI18n()
 
   async function copyDefanged() {
     try {
@@ -27,7 +29,7 @@ export function UrlText({ url, allowCopy = true }: { url: string; allowCopy?: bo
       </span>
       {allowCopy && typeof navigator !== 'undefined' && navigator.clipboard && (
         <Button variant="ghost" size="sm" icon={copied ? 'check' : 'copy'} onClick={copyDefanged}>
-          {copied ? 'Copied' : 'Copy defanged'}
+          {copied ? t('Copied') : t('Copy defanged')}
         </Button>
       )}
     </span>

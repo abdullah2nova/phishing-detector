@@ -68,6 +68,33 @@ export interface UrlFinding {
   explanation: string
   recommendation: string
   analysis_version: string
+  /** url-rules-v3 and later: confidence counts deterministic signals; it is not a model probability. */
+  confidence_basis?: 'deterministic_signals'
+}
+
+/**
+ * What a verdict rests on (message-rules-v3 / url-rules-v3 and later).
+ * Every finding is an indicator: `confirmed_malicious` is always false, and
+ * "no_indicators" is never a statement of safety.
+ */
+export interface Assessment {
+  basis: 'indicators' | 'no_indicators'
+  confirmed_malicious: false
+  statement_code: 'indicators_not_proof' | 'no_indicators_not_proof_of_safety'
+  statement: string
+  /** Only the AI model supplies a confidence; the rule layers have none. */
+  confidence: 'low' | 'medium' | 'high' | null
+  confidence_source: 'ai_model' | null
+}
+
+export type MessageLanguage = 'ar' | 'en' | 'mixed' | 'arabizi' | 'unknown'
+
+export interface PatternCategory {
+  code: string
+  name: string
+  weight: number
+  terms: string[]
+  explanation: string
 }
 
 export interface AiFinding {
@@ -98,10 +125,16 @@ export interface MessageAnalysis {
     score: number
     signals: Record<string, string[]>
     explanation: string
+    /** message-rules-v3 and later. */
+    categories?: PatternCategory[]
   }
   /** null when the optional AI layer is not configured on the server. */
   ai: AiFinding | null
   recommendations: string[]
+  /** message-rules-v3 and later; absent from records stored by earlier versions. */
+  language?: MessageLanguage
+  recommendation_codes?: string[]
+  assessment?: Assessment
   analysis: {
     version: string
     engine: string
@@ -113,6 +146,24 @@ export interface UrlScan extends UrlFinding {
   type: 'url'
   id: string
   created_at: string
+  assessment?: Assessment
+}
+
+/** GET /api/samples: synthetic texts for the guided demo (app/demo/dataset.json). */
+export interface DemoSample {
+  id: string
+  kind: 'message' | 'url'
+  /** What the text was written to represent. Never a detection result. */
+  label: 'phishing' | 'suspicious' | 'legitimate'
+  scenario: string
+  language: 'ar-msa' | 'ar-gulf' | 'arabizi' | 'mixed' | 'en' | 'none'
+  title: { en: string; ar: string }
+  text: string
+}
+
+export interface SamplesResponse {
+  dataset: { name: string; version: string; synthetic: true; notice: string }
+  samples: DemoSample[]
 }
 
 export type HistoryRecord = MessageAnalysis | UrlScan

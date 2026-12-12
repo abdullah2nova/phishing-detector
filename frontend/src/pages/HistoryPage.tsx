@@ -12,26 +12,27 @@ import { PageHeader } from '../components/ui/PageHeader'
 import { EmptyState, ErrorState, HistoryDisabledState, SkeletonRows } from '../components/ui/StateViews'
 import { ToggleGroup } from '../components/ui/ToggleGroup'
 import { useApiQuery } from '../hooks/useApiQuery'
+import { countLabel, useI18n } from '../i18n/i18n'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { getHistory } from '../services/api/endpoints'
 import { RISK_LEVELS, type RecordType, type RiskLevel } from '../types/api'
 import type { HistoryScope } from '../types/auth'
 import { formatNumber } from '../utils/format'
-import { plural } from '../utils/plural'
 import { RISK_META } from '../utils/risk'
+import { msg } from '../i18n/i18n'
 
 type TypeFilter = 'all' | RecordType
 
 const TYPE_OPTIONS = [
-  { value: 'all', label: 'All' },
-  { value: 'message', label: 'Messages' },
-  { value: 'url', label: 'URL scans' },
+  { value: 'all', label: msg('All') },
+  { value: 'message', label: msg('Messages') },
+  { value: 'url', label: msg('URL scans') },
 ] as const
 
 const SCOPE_OPTIONS = [
-  { value: 'mine', label: 'Mine' },
-  { value: 'all', label: 'All users' },
-  { value: 'legacy', label: 'Unowned' },
+  { value: 'mine', label: msg('Mine') },
+  { value: 'all', label: msg('All users') },
+  { value: 'legacy', label: msg('Unowned') },
 ] as const
 
 const MAX_SEARCH_LENGTH = 200
@@ -56,6 +57,7 @@ function parsePage(value: string | null): number {
 
 export function HistoryPage() {
   const { preferences } = usePreferences()
+  const { t } = useI18n()
   const auth = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
   const searchId = useId()
@@ -133,7 +135,7 @@ export function HistoryPage() {
   if (history.error?.isFeatureDisabled) {
     return (
       <>
-        <PageHeader eyebrow="Investigate" title="Analysis History" />
+        <PageHeader eyebrow={t('Investigate')} title={t('Analysis History')} />
         <Card>
           <HistoryDisabledState />
         </Card>
@@ -144,12 +146,12 @@ export function HistoryPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Investigate"
-        title="Analysis History"
-        description="Every message analysis and URL scan recorded by the backend, newest first."
+        eyebrow={t('Investigate')}
+        title={t('Analysis History')}
+        description={t('Every message analysis and URL scan recorded by the backend, newest first.')}
         actions={
           <Button icon="refresh" onClick={history.reload} loading={history.isLoading && Boolean(data)}>
-            Refresh
+            {t('Refresh')}
           </Button>
         }
       />
@@ -159,7 +161,7 @@ export function HistoryPage() {
           <div className="row" style={{ alignItems: 'flex-end', gap: 'var(--space-4)' }}>
             <div className="field" style={{ flex: '1 1 260px' }}>
               <label className="field__label" htmlFor={searchId}>
-                Search
+                {t('Search')}
               </label>
               <div className="input-with-icon">
                 <Icon name="search" />
@@ -170,24 +172,25 @@ export function HistoryPage() {
                   value={searchInput}
                   maxLength={MAX_SEARCH_LENGTH}
                   onChange={(event) => setSearchInput(event.target.value)}
-                  placeholder="Text in a message, URL, or hostname"
+                  dir="auto"
+                  placeholder={t('Text in a message, URL, or hostname')}
                 />
               </div>
             </div>
             <div className="field">
               <span className="field__label" id={`${searchId}-type`}>
-                Type
+                {t('Type')}
               </span>
               <ToggleGroup
-                label="Analysis type"
-                options={TYPE_OPTIONS}
+                label={t('Analysis type')}
+                options={TYPE_OPTIONS.map((option) => ({ ...option, label: t(option.label) }))}
                 value={type}
                 onChange={(value) => updateParams({ type: value === 'all' ? null : value })}
               />
             </div>
             <div className="field">
-              <span className="field__label">Risk level</span>
-              <div className="toggle-group" role="group" aria-label="Risk level filter">
+              <span className="field__label">{t('Risk level')}</span>
+              <div className="toggle-group" role="group" aria-label={t('Risk level filter')}>
                 {RISK_LEVELS.map((level) => (
                   <button
                     key={level}
@@ -198,7 +201,7 @@ export function HistoryPage() {
                   >
                     <span className="legend__item">
                       <span className={`legend__swatch swatch--${RISK_META[level].tone}`} aria-hidden="true" />
-                      {RISK_META[level].short}
+                      {t(RISK_META[level].short)}
                     </span>
                   </button>
                 ))}
@@ -206,10 +209,10 @@ export function HistoryPage() {
             </div>
             {canReadAll && (
               <div className="field">
-                <span className="field__label">Records from</span>
+                <span className="field__label">{t('Records from')}</span>
                 <ToggleGroup
-                  label="Whose records"
-                  options={SCOPE_OPTIONS}
+                  label={t('Whose records')}
+                  options={SCOPE_OPTIONS.map((option) => ({ ...option, label: t(option.label) }))}
                   value={scope}
                   onChange={(value) => updateParams({ scope: value === 'mine' ? null : value, id: null })}
                 />
@@ -217,7 +220,7 @@ export function HistoryPage() {
             )}
             {filtersActive && (
               <Button variant="ghost" icon="x" onClick={clearFilters}>
-                Clear filters
+                {t('Clear filters')}
               </Button>
             )}
           </div>
@@ -226,36 +229,48 @@ export function HistoryPage() {
         <div className="grid grid--main-side">
           <Card
             flush
-            title="Records"
+            title={t('Records')}
             subtitle={
-              data ? `${formatNumber(total)} matching ${plural(total, 'record')}` : history.isLoading ? 'Loading…' : undefined
+              data
+                ? countLabel(t, total, '{count} matching record', '{count} matching records', formatNumber(total))
+                : history.isLoading
+                  ? t('Loading…')
+                  : undefined
             }
           >
             {history.error ? (
               <ErrorState error={history.error} onRetry={history.reload} />
             ) : !data ? (
-              <SkeletonRows rows={6} label="Loading history" />
+              <SkeletonRows rows={6} label={t('Loading history')} />
             ) : data.results.length === 0 ? (
               filtersActive ? (
-                <EmptyState icon="search" title="No records match these filters" action={<Button onClick={clearFilters}>Clear filters</Button>} />
+                <EmptyState
+                  icon="search"
+                  title={t('No records match these filters')}
+                  action={<Button onClick={clearFilters}>{t('Clear filters')}</Button>}
+                />
               ) : (
-                <EmptyState title="No analyses recorded yet">
-                  Run a message analysis or URL scan and it will appear here.
+                <EmptyState title={t('No analyses recorded yet')}>
+                  {t('Run a message analysis or URL scan and it will appear here.')}
                 </EmptyState>
               )
             ) : (
               <>
                 <div aria-busy={history.isLoading} style={{ opacity: history.isLoading ? 0.6 : 1 }}>
                   <HistoryTable
-                    caption="Analysis history"
+                    caption={t('Analysis history')}
                     records={data.results}
                     selectedId={selectedId}
                     onSelect={(record) => updateParams({ id: record.id }, false)}
                   />
                 </div>
-                <nav className="pagination" aria-label="History pages">
+                <nav className="pagination" aria-label={t('History pages')}>
                   <span className="tabular">
-                    {formatNumber(offset + 1)}–{formatNumber(offset + data.count)} of {formatNumber(total)}
+                    {t('{first}–{last} of {total}', {
+                      first: formatNumber(offset + 1),
+                      last: formatNumber(offset + data.count),
+                      total: formatNumber(total),
+                    })}
                   </span>
                   <div className="row">
                     <Button
@@ -263,17 +278,17 @@ export function HistoryPage() {
                       disabled={page <= 1}
                       onClick={() => updateParams({ page: String(page - 1) }, false)}
                     >
-                      Previous
+                      {t('Previous')}
                     </Button>
                     <span className="tabular">
-                      Page {page} of {pageCount}
+                      {t('Page {page} of {count}', { page: formatNumber(page), count: formatNumber(pageCount) })}
                     </span>
                     <Button
                       size="sm"
                       disabled={page >= pageCount}
                       onClick={() => updateParams({ page: String(page + 1) }, false)}
                     >
-                      Next
+                      {t('Next')}
                     </Button>
                   </div>
                 </nav>
@@ -283,11 +298,11 @@ export function HistoryPage() {
 
           <div className="detail-panel">
             <Card
-              title="Details"
+              title={t('Details')}
               actions={
                 selected ? (
                   <Button variant="ghost" size="sm" icon="x" onClick={() => updateParams({ id: null }, false)}>
-                    Close
+                    {t('Close')}
                   </Button>
                 ) : undefined
               }
@@ -295,12 +310,12 @@ export function HistoryPage() {
               {selected ? (
                 <HistoryDetail record={selected} />
               ) : selectedId && data ? (
-                <EmptyState compact icon="search" title="Record not on this page">
-                  It may be filtered out, on another page, or no longer in the server's in-memory history.
+                <EmptyState compact icon="search" title={t('Record not on this page')}>
+                  {t("It may be filtered out, on another page, or no longer in the server's in-memory history.")}
                 </EmptyState>
               ) : (
-                <EmptyState compact icon="eye" title="Select a record">
-                  Choose a row to see the full analysis.
+                <EmptyState compact icon="eye" title={t('Select a record')}>
+                  {t('Choose a row to see the full analysis.')}
                 </EmptyState>
               )}
             </Card>
@@ -309,17 +324,20 @@ export function HistoryPage() {
 
         {accountsEnabled(auth.status) ? (
           <Notice>
-            {scope === 'mine'
-              ? 'Only your own analyses are listed. Other users cannot see them.'
-              : scope === 'all'
-                ? "You are viewing every user's analyses. This access is recorded in the audit log."
-                : 'You are viewing records created before accounts existed. They belong to no user, and this access is recorded in the audit log.'}{' '}
-            History contains the full text of analyzed messages.
+            {t(
+              scope === 'mine'
+                ? 'Only your own analyses are listed. Other users cannot see them.'
+                : scope === 'all'
+                  ? "You are viewing every user's analyses. This access is recorded in the audit log."
+                  : 'You are viewing records created before accounts existed. They belong to no user, and this access is recorded in the audit log.',
+            )}{' '}
+            {t('History contains the full text of analyzed messages.')}
           </Notice>
         ) : (
           <Notice>
-            History is held in the backend's memory, capped at a fixed number of records, and cleared when the server
-            restarts. It contains the full text of analyzed messages.
+            {t(
+              "History is held in the backend's memory, capped at a fixed number of records, and cleared when the server restarts. It contains the full text of analyzed messages.",
+            )}
           </Notice>
         )}
       </div>

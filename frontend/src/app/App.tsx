@@ -22,6 +22,7 @@ import { ApiStatusProvider } from './ApiStatusProvider'
 import { AuthProvider } from './AuthProvider'
 import { GuestOnly, RequireAccounts, RequirePermission, RequireSession } from './guards'
 import { PreferencesProvider } from './PreferencesProvider'
+import { SamplesProvider } from './SamplesProvider'
 
 export function AppRoutes() {
   return (
@@ -88,9 +89,11 @@ export function App() {
     <PreferencesProvider>
       <ApiStatusProvider>
         <AuthProvider>
-          <BrowserRouter>
-            <AppRoutes />
-          </BrowserRouter>
+          <SamplesProvider>
+            <BrowserRouter>
+              <AppRoutes />
+            </BrowserRouter>
+          </SamplesProvider>
         </AuthProvider>
       </ApiStatusProvider>
     </PreferencesProvider>

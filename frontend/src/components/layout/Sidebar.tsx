@@ -1,5 +1,6 @@
 import { NavLink } from 'react-router-dom'
 import { useAuth } from '../../app/auth'
+import { useI18n } from '../../i18n/i18n'
 import { Icon } from '../ui/Icon'
 import { AccountCard, LocalWorkspaceCard } from './AccountCard'
 import { ApiStatusIndicator } from './ApiStatusIndicator'
@@ -13,23 +14,24 @@ interface SidebarProps {
 
 export function Sidebar({ open, onNavigate }: SidebarProps) {
   const auth = useAuth()
+  const { t } = useI18n()
   // Hiding a link is cosmetic; the admin API refuses non-admins regardless.
   const visible = NAV_ITEMS.filter((item) => !item.permission || auth.can(item.permission))
 
   return (
-    <aside id="sidebar" className={`sidebar${open ? ' sidebar--open' : ''}`} aria-label="Primary">
+    <aside id="sidebar" className={`sidebar${open ? ' sidebar--open' : ''}`} aria-label={t('Primary')}>
       <Brand />
-      <nav className="nav" aria-label="Main navigation">
+      <nav className="nav" aria-label={t('Main navigation')}>
         {NAV_SECTIONS.map((section) => {
           const items = visible.filter((item) => item.section === section)
           if (items.length === 0) return null
           return (
             <div key={section} className="nav">
-              <p className="nav__section">{section}</p>
+              <p className="nav__section">{t(section)}</p>
               {items.map((item) => (
                 <NavLink key={item.to} to={item.to} end={item.to === '/'} className="nav__link" onClick={onNavigate}>
                   <Icon name={item.icon} size={17} />
-                  {item.label}
+                  {t(item.label)}
                 </NavLink>
               ))}
             </div>
@@ -45,8 +47,8 @@ export function Sidebar({ open, onNavigate }: SidebarProps) {
         ) : (
           <div className="workspace-card">
             <div>
-              <p className="workspace-card__title">Sign-in status unknown</p>
-              <p className="workspace-card__meta">Waiting for the API to answer</p>
+              <p className="workspace-card__title">{t('Sign-in status unknown')}</p>
+              <p className="workspace-card__meta">{t('Waiting for the API to answer')}</p>
             </div>
           </div>
         )}

@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { useI18n } from '../../i18n/i18n'
 import { Button } from './Button'
 import type { IconName } from './Icon'
 
@@ -17,8 +18,9 @@ interface ConfirmButtonProps {
  * Two-step button for actions that are hard to undo: the first click asks,
  * the second does it. Focus lands on the confirm button; Cancel backs out.
  */
-export function ConfirmButton({ label, prompt, confirmLabel = 'Confirm', icon, disabled, loading, onConfirm }: ConfirmButtonProps) {
+export function ConfirmButton({ label, prompt, confirmLabel, icon, disabled, loading, onConfirm }: ConfirmButtonProps) {
   const [asking, setAsking] = useState(false)
+  const { t } = useI18n()
 
   if (!asking) {
     return (
@@ -41,10 +43,10 @@ export function ConfirmButton({ label, prompt, confirmLabel = 'Confirm', icon, d
             onConfirm()
           }}
         >
-          {confirmLabel}
+          {confirmLabel ?? t('Confirm')}
         </Button>
         <Button variant="ghost" size="sm" onClick={() => setAsking(false)}>
-          Cancel
+          {t('Cancel')}
         </Button>
       </div>
     </div>

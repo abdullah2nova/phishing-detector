@@ -16,9 +16,35 @@ export function errorResponse(status: number, code: string, message: string, req
 /** GET /api/auth/session as a server without accounts answers it. */
 export const LOCAL_SESSION = { auth_enabled: false, authenticated: false }
 
+/** GET /api/samples with one sample of each kind (tests override it when they need more). */
+export const SAMPLES_RESPONSE = {
+  dataset: { name: 'Test samples', version: 'test', synthetic: true, notice: 'Synthetic test samples.' },
+  samples: [
+    {
+      id: 'msg-test-phish',
+      kind: 'message',
+      label: 'phishing',
+      scenario: 'account_suspension',
+      language: 'ar-msa',
+      title: { en: 'Test phishing sample', ar: 'عينة احتيال تجريبية' },
+      text: 'تم تعليق حسابك، حدث بياناتك فوراً',
+    },
+    {
+      id: 'url-test',
+      kind: 'url',
+      label: 'phishing',
+      scenario: 'government_impersonation',
+      language: 'none',
+      title: { en: 'Test URL sample', ar: 'رابط تجريبي' },
+      text: 'https://absher-update.example/login',
+    },
+  ],
+}
+
 const DEFAULT_ROUTES: Record<string, Handler> = {
   '/health': () => jsonResponse({ status: 'ok' }),
   '/api/auth/session': () => jsonResponse(LOCAL_SESSION),
+  '/api/samples': () => jsonResponse(SAMPLES_RESPONSE),
 }
 
 /**

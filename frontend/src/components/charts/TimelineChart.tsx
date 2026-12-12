@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { useI18n } from '../../i18n/i18n'
 import { RISK_LEVELS, type TimelineDay } from '../../types/api'
 import { formatNumber, formatUtcDay } from '../../utils/format'
 import { RISK_META } from '../../utils/risk'
@@ -40,6 +41,7 @@ export function TimelineChart({ series, title }: TimelineChartProps) {
   const tableId = useId()
   const containerRef = useRef<HTMLDivElement>(null)
   const [measuredWidth, setMeasuredWidth] = useState(720)
+  const { t } = useI18n()
 
   useEffect(() => {
     const element = containerRef.current
@@ -68,11 +70,11 @@ export function TimelineChart({ series, title }: TimelineChartProps) {
   return (
     <div className="stack stack--sm">
       <div className="row row--between">
-        <ul className="legend" aria-label="Legend">
+        <ul className="legend" aria-label={t('Legend')}>
           {RISK_LEVELS.map((level) => (
             <li key={level} className="legend__item">
               <span className={`legend__swatch swatch--${RISK_META[level].tone}`} aria-hidden="true" />
-              {RISK_META[level].label}
+              {t(RISK_META[level].label)}
             </li>
           ))}
         </ul>
@@ -83,7 +85,7 @@ export function TimelineChart({ series, title }: TimelineChartProps) {
           aria-expanded={showTable}
           aria-controls={tableId}
         >
-          {showTable ? 'Hide table' : 'Show table'}
+          {showTable ? t('Hide table') : t('Show table')}
         </Button>
       </div>
 
@@ -93,7 +95,11 @@ export function TimelineChart({ series, title }: TimelineChartProps) {
           width={width}
           height={HEIGHT}
           role="group"
-          aria-label={`${title}. ${formatNumber(total)} analyses over ${series.length} days. Use Tab to step through days.`}
+          aria-label={t('{title}. {total} analyses over {days} days. Use Tab to step through days.', {
+            title,
+            total: formatNumber(total),
+            days: formatNumber(series.length),
+          })}
           onMouseLeave={() => setActive(null)}
         >
           {ticks.map((tick) => (
@@ -146,9 +152,11 @@ export function TimelineChart({ series, title }: TimelineChartProps) {
                   height={plotHeight}
                   tabIndex={0}
                   role="img"
-                  aria-label={`${formatUtcDay(day.date, 'long')}: ${formatNumber(day.total)} analyses; ${RISK_LEVELS.map(
-                    (level) => `${RISK_META[level].short} ${day.by_level[level]}`,
-                  ).join(', ')}`}
+                  aria-label={t('{day}: {total} analyses; {levels}', {
+                    day: formatUtcDay(day.date, 'long'),
+                    total: formatNumber(day.total),
+                    levels: RISK_LEVELS.map((level) => `${t(RISK_META[level].short)} ${formatNumber(day.by_level[level])}`).join(t(', ')),
+                  })}
                   onMouseEnter={() => setActive(index)}
                   onFocus={() => setActive(index)}
                   onBlur={() => setActive(null)}
@@ -167,18 +175,18 @@ export function TimelineChart({ series, title }: TimelineChartProps) {
               top: `${y(Math.max(activeDay.total, yMax * 0.35))}px`,
             }}
           >
-            <div className="tooltip__title">{formatUtcDay(activeDay.date, 'long')} (UTC)</div>
+            <div className="tooltip__title">{formatUtcDay(activeDay.date, 'long')} ({t('UTC')})</div>
             {RISK_LEVELS.map((level) => (
               <div key={level} className="tooltip__row">
                 <span className="legend__item">
                   <span className={`legend__swatch swatch--${RISK_META[level].tone}`} />
-                  {RISK_META[level].short}
+                  {t(RISK_META[level].short)}
                 </span>
                 <span>{formatNumber(activeDay.by_level[level])}</span>
               </div>
             ))}
             <div className="tooltip__row">
-              <span>Total</span>
+              <span>{t('Total')}</span>
               <span>{formatNumber(activeDay.total)}</span>
             </div>
           </div>
@@ -190,20 +198,20 @@ export function TimelineChart({ series, title }: TimelineChartProps) {
           <caption className="visually-hidden">{title}</caption>
           <thead>
             <tr>
-              <th scope="col">Day (UTC)</th>
+              <th scope="col">{t('Day (UTC)')}</th>
               {RISK_LEVELS.map((level) => (
                 <th key={level} scope="col" className="num">
-                  {RISK_META[level].short}
+                  {t(RISK_META[level].short)}
                 </th>
               ))}
               <th scope="col" className="num">
-                Messages
+                {t('Messages')}
               </th>
               <th scope="col" className="num">
-                URLs
+                {t('URLs')}
               </th>
               <th scope="col" className="num">
-                Total
+                {t('Total')}
               </th>
             </tr>
           </thead>

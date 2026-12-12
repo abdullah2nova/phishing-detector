@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
+import { useI18n } from '../../i18n/i18n'
 import { Button } from '../ui/Button'
 import { ApiStatusIndicator } from './ApiStatusIndicator'
 import { Brand } from './Brand'
@@ -10,14 +11,19 @@ export function AppShell() {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const location = useLocation()
   const mainRef = useRef<HTMLElement>(null)
+  const { t } = useI18n()
 
-  // Announce route changes: update the title and move focus to the content.
+  // Announce route changes: move focus to the content.
   useEffect(() => {
-    const title = pageTitle(location.pathname)
-    document.title = title ? `${title} · Phishing Guard` : 'Phishing Guard'
     mainRef.current?.focus({ preventScroll: true })
     window.scrollTo({ top: 0 })
   }, [location.pathname])
+
+  // The document title follows the page and the interface language.
+  useEffect(() => {
+    const title = pageTitle(location.pathname)
+    document.title = title ? `${t(title)} · Phishing Guard` : 'Phishing Guard'
+  }, [location.pathname, t])
 
   useEffect(() => {
     if (!drawerOpen) return
@@ -31,11 +37,11 @@ export function AppShell() {
   return (
     <div className="shell">
       <a className="skip-link" href="#main-content">
-        Skip to content
+        {t('Skip to content')}
       </a>
       <Sidebar open={drawerOpen} onNavigate={() => setDrawerOpen(false)} />
       {drawerOpen && (
-        <button className="sidebar-backdrop" aria-label="Close navigation" onClick={() => setDrawerOpen(false)} />
+        <button className="sidebar-backdrop" aria-label={t('Close navigation')} onClick={() => setDrawerOpen(false)} />
       )}
       <div className="main">
         <header className="topbar">
@@ -43,7 +49,7 @@ export function AppShell() {
             variant="ghost"
             className="btn--icon"
             icon="menu"
-            aria-label="Open navigation"
+            aria-label={t('Open navigation')}
             aria-controls="sidebar"
             aria-expanded={drawerOpen}
             onClick={() => setDrawerOpen(true)}

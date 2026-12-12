@@ -2,7 +2,7 @@ import { useEffect, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useApiStatus } from '../app/apiStatus'
 import { accountsEnabled, useAuth, type AuthStatus } from '../app/auth'
-import { PREFERENCE_OPTIONS, usePreferences } from '../app/preferences'
+import { PREFERENCE_OPTIONS, usePreferences, type Language } from '../app/preferences'
 import { AccessControlCard } from '../components/admin/AccessControlCard'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
@@ -11,43 +11,54 @@ import { PageHeader } from '../components/ui/PageHeader'
 import { Timestamp } from '../components/ui/Timestamp'
 import { ToggleGroup } from '../components/ui/ToggleGroup'
 import { useApiQuery } from '../hooks/useApiQuery'
+import { countLabel, useI18n, type Translate } from '../i18n/i18n'
 import { API_BASE_URL } from '../services/api/client'
 import { getStats } from '../services/api/endpoints'
 import type { StatsResponse } from '../types/api'
 import { formatNumber } from '../utils/format'
-import { plural } from '../utils/plural'
+import { msg } from '../i18n/i18n'
 
 /** How much history the backend keeps: an item cap (memory) or a retention period (database). */
-function storageLimit(storage: StatsResponse['storage']): string {
-  if (storage.max_items != null) return `up to ${formatNumber(storage.max_items)} records`
+function storageLimit(storage: StatsResponse['storage'], t: Translate): string {
+  if (storage.max_items != null) return t('up to {count} records', { count: formatNumber(storage.max_items) })
   if (storage.retention_days) {
-    return `kept ${formatNumber(storage.retention_days)} ${plural(storage.retention_days, 'day')} by retention policy`
+    return countLabel(
+      t,
+      storage.retention_days,
+      'kept {count} day by retention policy',
+      'kept {count} days by retention policy',
+      formatNumber(storage.retention_days),
+    )
   }
-  return 'kept until an operator purges them'
+  return t('kept until an operator purges them')
 }
 
 const SIGN_IN_STATUS: Record<AuthStatus, string> = {
-  loading: 'Checking…',
-  local: 'Disabled — single local workspace',
-  'signed-in': 'Enabled — accounts with server-side sessions',
-  'signed-out': 'Enabled — accounts with server-side sessions',
-  unavailable: 'Unknown (API unreachable)',
+  loading: msg('Checking…'),
+  local: msg('Disabled — single local workspace'),
+  'signed-in': msg('Enabled — accounts with server-side sessions'),
+  'signed-out': msg('Enabled — accounts with server-side sessions'),
+  unavailable: msg('Unknown (API unreachable)'),
 }
 
+/** Each language is named in its own script, so it can be found whatever the current language. */
+const LANGUAGE_OPTIONS: readonly { value: Language; label: string }[] = [
+  { value: 'en', label: 'English' },
+  { value: 'ar', label: 'العربية' },
+]
+
+const THEME_OPTIONS = [
+  { value: 'dark', label: msg('Dark') },
+  { value: 'light', label: msg('Light') },
+  { value: 'system', label: msg('System') },
+] as const
+
 const TIME_OPTIONS = [
-  { value: 'local', label: 'Local time' },
-  { value: 'utc', label: 'UTC' },
+  { value: 'local', label: msg('Local time') },
+  { value: 'utc', label: msg('UTC') },
 ] as const
 
 const PAGE_SIZE_OPTIONS = PREFERENCE_OPTIONS.historyPageSize.map((value) => ({ value, label: String(value) }))
-const DASHBOARD_REFRESH_OPTIONS = PREFERENCE_OPTIONS.dashboardRefreshSec.map((value) => ({
-  value,
-  label: value === 0 ? 'Off' : `${value}s`,
-}))
-const HEALTH_OPTIONS = PREFERENCE_OPTIONS.healthCheckSec.map((value) => ({
-  value,
-  label: value === 0 ? 'On load only' : `${value}s`,
-}))
 
 function Setting({ label, description, children }: { label: string; description: string; children: ReactNode }) {
   return (
@@ -63,6 +74,17 @@ function Setting({ label, description, children }: { label: string; description:
 
 export function SettingsPage() {
   const { preferences, updatePreferences, resetPreferences } = usePreferences()
+  const { t } = useI18n()
+  const translated = <T extends string | number>(options: readonly { value: T; label: string }[]) =>
+    options.map((option) => ({ ...option, label: t(option.label) }))
+  const refreshOptions = PREFERENCE_OPTIONS.dashboardRefreshSec.map((value) => ({
+    value,
+    label: value === 0 ? t('Off') : t('{seconds}s', { seconds: formatNumber(value) }),
+  }))
+  const healthOptions = PREFERENCE_OPTIONS.healthCheckSec.map((value) => ({
+    value,
+    label: value === 0 ? t('On load only') : t('{seconds}s', { seconds: formatNumber(value) }),
+  }))
   const apiStatus = useApiStatus()
   const auth = useAuth()
   const location = useLocation()
@@ -72,63 +94,84 @@ export function SettingsPage() {
     if (location.hash === '#backend') document.getElementById('backend')?.scrollIntoView()
   }, [location.hash])
 
-  const historyStatus = historyProbe.data
-    ? 'Enabled'
-    : historyProbe.error?.isFeatureDisabled
-      ? 'Disabled by server configuration'
-      : historyProbe.error
-        ? 'Unknown (API unreachable)'
-        : 'Checking…'
+  const historyStatus = t(
+    historyProbe.data
+      ? 'Enabled'
+      : historyProbe.error?.isFeatureDisabled
+        ? 'Disabled by server configuration'
+        : historyProbe.error
+          ? 'Unknown (API unreachable)'
+          : 'Checking…',
+  )
 
   return (
     <>
       <PageHeader
-        eyebrow="System"
-        title="Settings"
-        description="Display preferences for this browser and the status of the connected backend."
+        eyebrow={t('System')}
+        title={t('Settings')}
+        description={t('Display preferences for this browser and the status of the connected backend.')}
       />
 
       <div className="grid grid--2" style={{ alignItems: 'start' }}>
         <Card
-          title="Preferences"
-          subtitle="Saved in this browser only. They contain no analysis content."
+          title={t('Preferences')}
+          subtitle={t('Saved in this browser only. They contain no analysis content.')}
           actions={
             <Button variant="ghost" size="sm" onClick={resetPreferences}>
-              Reset to defaults
+              {t('Reset to defaults')}
             </Button>
           }
         >
-          <Setting label="Timestamp display" description="How analysis times are shown throughout the app.">
+          <Setting
+            label={t('Language')}
+            description={t('Interface language and reading direction. Analyzed content is always shown as received.')}
+          >
             <ToggleGroup
-              label="Timestamp display"
-              options={TIME_OPTIONS}
+              label={t('Language')}
+              options={LANGUAGE_OPTIONS}
+              value={preferences.language}
+              onChange={(language) => updatePreferences({ language })}
+            />
+          </Setting>
+          <Setting label={t('Theme')} description={t('Dark, light, or follow the operating system setting.')}>
+            <ToggleGroup
+              label={t('Theme')}
+              options={translated(THEME_OPTIONS)}
+              value={preferences.theme}
+              onChange={(theme) => updatePreferences({ theme })}
+            />
+          </Setting>
+          <Setting label={t('Timestamp display')} description={t('How analysis times are shown throughout the app.')}>
+            <ToggleGroup
+              label={t('Timestamp display')}
+              options={translated(TIME_OPTIONS)}
               value={preferences.timeDisplay}
               onChange={(timeDisplay) => updatePreferences({ timeDisplay })}
             />
           </Setting>
-          <Setting label="History page size" description="Records per page in Analysis History.">
+          <Setting label={t('History page size')} description={t('Records per page in Analysis History.')}>
             <ToggleGroup
-              label="History page size"
+              label={t('History page size')}
               options={PAGE_SIZE_OPTIONS}
               value={preferences.historyPageSize}
               onChange={(historyPageSize) => updatePreferences({ historyPageSize })}
             />
           </Setting>
           <Setting
-            label="Dashboard auto-refresh"
-            description="Re-fetch dashboard figures periodically while the tab is visible."
+            label={t('Dashboard auto-refresh')}
+            description={t('Re-fetch dashboard figures periodically while the tab is visible.')}
           >
             <ToggleGroup
-              label="Dashboard auto-refresh"
-              options={DASHBOARD_REFRESH_OPTIONS}
+              label={t('Dashboard auto-refresh')}
+              options={refreshOptions}
               value={preferences.dashboardRefreshSec}
               onChange={(dashboardRefreshSec) => updatePreferences({ dashboardRefreshSec })}
             />
           </Setting>
-          <Setting label="API health check" description="How often the connection indicator polls the backend.">
+          <Setting label={t('API health check')} description={t('How often the connection indicator polls the backend.')}>
             <ToggleGroup
-              label="API health check interval"
-              options={HEALTH_OPTIONS}
+              label={t('API health check interval')}
+              options={healthOptions}
               value={preferences.healthCheckSec}
               onChange={(healthCheckSec) => updatePreferences({ healthCheckSec })}
             />
@@ -140,39 +183,39 @@ export function SettingsPage() {
             <header className="card__header">
               <div>
                 <h2 className="card__title" id="backend-title">
-                  Backend connection
+                  {t('Backend connection')}
                 </h2>
-                <p className="card__subtitle">Read-only. Server behavior is configured in the Flask environment.</p>
+                <p className="card__subtitle">{t('Read-only. Server behavior is configured in the Flask environment.')}</p>
               </div>
               <Button size="sm" icon="refresh" loading={apiStatus.state === 'checking'} onClick={apiStatus.check}>
-                Check now
+                {t('Check now')}
               </Button>
             </header>
             <div className="card__body">
               <dl className="kv">
-                <dt>Status</dt>
+                <dt>{t('Status')}</dt>
                 <dd>
                   <span className={`api-status--${apiStatus.state}`} style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
                     <span className="api-status__dot" aria-hidden="true" />
-                    {apiStatus.state === 'online' ? 'Connected' : apiStatus.state === 'offline' ? 'Unreachable' : 'Checking…'}
+                    {t(apiStatus.state === 'online' ? 'Connected' : apiStatus.state === 'offline' ? 'Unreachable' : 'Checking…')}
                   </span>
-                  {apiStatus.lastError && <span className="subtle"> — {apiStatus.lastError}</span>}
+                  {apiStatus.lastError && <span className="subtle"> — {t(apiStatus.lastError)}</span>}
                 </dd>
-                <dt>Last checked</dt>
+                <dt>{t('Last checked')}</dt>
                 <dd>{apiStatus.lastCheckedAt ? <Timestamp iso={apiStatus.lastCheckedAt} /> : '—'}</dd>
-                <dt>API endpoint</dt>
-                <dd className="mono">{API_BASE_URL || 'Same origin (/api, proxied to Flask in development)'}</dd>
-                <dt>Sign-in</dt>
-                <dd>{SIGN_IN_STATUS[auth.status]}</dd>
-                <dt>History & stats</dt>
+                <dt>{t('API endpoint')}</dt>
+                <dd className="mono">{API_BASE_URL || t('Same origin (/api, proxied to Flask in development)')}</dd>
+                <dt>{t('Sign-in')}</dt>
+                <dd>{t(SIGN_IN_STATUS[auth.status])}</dd>
+                <dt>{t('History & stats')}</dt>
                 <dd>{historyStatus}</dd>
                 {historyProbe.data && (
                   <>
-                    <dt>History storage</dt>
+                    <dt>{t('History storage')}</dt>
                     <dd>
-                      {historyProbe.data.storage.persistent ? 'Persistent' : 'In memory — cleared on restart'} ·{' '}
-                      {storageLimit(historyProbe.data.storage)} ·{' '}
-                      {formatNumber(historyProbe.data.total_analyzed)} stored now
+                      {t(historyProbe.data.storage.persistent ? 'Persistent' : 'In memory — cleared on restart')} ·{' '}
+                      {storageLimit(historyProbe.data.storage, t)} ·{' '}
+                      {t('{count} stored now', { count: formatNumber(historyProbe.data.total_analyzed) })}
                     </dd>
                   </>
                 )}
@@ -182,41 +225,53 @@ export function SettingsPage() {
 
           {auth.can('settings:manage') && <AccessControlCard />}
 
-          <Card title="Security & privacy">
+          <Card title={t('Security & privacy')}>
             <ul className="bullet-list">
               <li>
                 <Icon name="lock" size={14} />
                 <span>
-                  API keys (such as <code>ANTHROPIC_API_KEY</code>) live only in the backend environment. This app never
-                  receives, stores, or asks for them.
+                  {t(
+                    'API keys (such as ANTHROPIC_API_KEY) live only in the backend environment. This app never receives, stores, or asks for them.',
+                  )}
                 </span>
               </li>
               <li>
                 <Icon name="link" size={14} />
                 <span>
-                  URLs are analyzed offline and are never rendered as clickable links. Use “Copy defanged” to share them
-                  safely.
+                  {t(
+                    'URLs are analyzed offline and are never rendered as clickable links. Use “Copy defanged” to share them safely.',
+                  )}
                 </span>
               </li>
               <li>
                 <Icon name="eye" size={14} />
-                <span>Submitted content is always displayed as plain text, never interpreted as HTML.</span>
+                <span>{t('Submitted content is always displayed as plain text, never interpreted as HTML.')}</span>
+              </li>
+              <li>
+                <Icon name="sparkle" size={14} />
+                <span>
+                  {t(
+                    'When the server enables the optional AI layer, submitted message text is also sent to Anthropic for analysis. Without it, analysis runs only on your backend.',
+                  )}
+                </span>
               </li>
               {accountsEnabled(auth.status) && (
                 <li>
                   <Icon name="key" size={14} />
                   <span>
-                    Your session is an HttpOnly cookie this app's scripts can't read. The CSRF token is kept in memory
-                    and never written to browser storage. Preferences on this page are the only thing stored locally.
+                    {t(
+                      "Your session is an HttpOnly cookie this app's scripts can't read. The CSRF token is kept in memory and never written to browser storage. Preferences on this page are the only thing stored locally.",
+                    )}
                   </span>
                 </li>
               )}
               <li>
                 <Icon name="database" size={14} />
                 <span>
-                  When history is enabled, the backend stores full message text (in memory, or in PostgreSQL when
-                  configured). Disable it with{' '}
-                  <code>STORE_ANALYSIS_HISTORY=false</code> for sensitive data.
+                  {t(
+                    'When history is enabled, the backend stores full message text (in memory, or in PostgreSQL when configured). Disable it with {setting} for sensitive data.',
+                    { setting: 'STORE_ANALYSIS_HISTORY=false' },
+                  )}
                 </span>
               </li>
             </ul>

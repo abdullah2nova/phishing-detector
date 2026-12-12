@@ -3,6 +3,7 @@ import type {
   HistoryQuery,
   HistoryResponse,
   MessageAnalysis,
+  SamplesResponse,
   StatsResponse,
   UrlScan,
 } from '../../types/api'
@@ -45,6 +46,10 @@ export function getHistory(query: HistoryQuery = {}, signal?: AbortSignal): Prom
 
 export function getStats(days?: number, signal?: AbortSignal, scope: StatsScope = 'mine'): Promise<StatsResponse> {
   return apiRequest<StatsResponse>('/api/stats', { signal, query: { days, scope: scope === 'mine' ? undefined : scope } })
+}
+
+export function getSamples(signal?: AbortSignal): Promise<SamplesResponse> {
+  return apiRequest<SamplesResponse>('/api/samples', { signal })
 }
 
 export function getHealth(signal?: AbortSignal): Promise<HealthResponse> {

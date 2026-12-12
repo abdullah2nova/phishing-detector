@@ -1,15 +1,16 @@
 import type { Permission, Role } from '../types/auth'
+import { msg } from '../i18n/i18n'
 
 export const ROLE_LABELS: Record<Role, string> = {
-  user: 'User',
-  analyst: 'Analyst',
-  admin: 'Administrator',
+  user: msg('User'),
+  analyst: msg('Analyst'),
+  admin: msg('Administrator'),
 }
 
 export const ROLE_DESCRIPTIONS: Record<Role, string> = {
-  user: 'Analyzes messages and URLs and sees only their own history and statistics.',
-  analyst: 'Everything a user can do, plus organization-wide statistics.',
-  admin: 'Manages accounts, roles and sign-in settings, reads every analysis and the audit log.',
+  user: msg('Analyzes messages and URLs and sees only their own history and statistics.'),
+  analyst: msg('Everything a user can do, plus organization-wide statistics.'),
+  admin: msg('Manages accounts, roles and sign-in settings, reads every analysis and the audit log.'),
 }
 
 export const PERMISSION_LABELS: Record<Permission, string> = {

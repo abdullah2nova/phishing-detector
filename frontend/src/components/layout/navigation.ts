@@ -1,5 +1,6 @@
 import type { Permission } from '../../types/auth'
 import type { IconName } from '../ui/Icon'
+import { msg } from '../../i18n/i18n'
 
 export interface NavItem {
   to: string
@@ -10,17 +11,17 @@ export interface NavItem {
   permission?: Permission
 }
 
-export const NAV_SECTIONS = ['Monitor', 'Investigate', 'Administration', 'System'] as const
+export const NAV_SECTIONS = [msg('Monitor'), msg('Investigate'), msg('Administration'), msg('System')] as const
 
 export const NAV_ITEMS: readonly NavItem[] = [
-  { to: '/', label: 'Dashboard', icon: 'dashboard', section: 'Monitor' },
-  { to: '/reports', label: 'Threat Reports', icon: 'chart', section: 'Monitor' },
-  { to: '/analyze', label: 'Message Analyzer', icon: 'message', section: 'Investigate' },
-  { to: '/scan', label: 'URL Scanner', icon: 'link', section: 'Investigate' },
-  { to: '/history', label: 'Analysis History', icon: 'history', section: 'Investigate' },
-  { to: '/admin/users', label: 'User Management', icon: 'users', section: 'Administration', permission: 'users:read' },
-  { to: '/admin/audit', label: 'Audit Log', icon: 'file-text', section: 'Administration', permission: 'audit:read' },
-  { to: '/settings', label: 'Settings', icon: 'settings', section: 'System' },
+  { to: '/', label: msg('Dashboard'), icon: 'dashboard', section: msg('Monitor') },
+  { to: '/reports', label: msg('Threat Reports'), icon: 'chart', section: msg('Monitor') },
+  { to: '/analyze', label: msg('Message Analyzer'), icon: 'message', section: msg('Investigate') },
+  { to: '/scan', label: msg('URL Scanner'), icon: 'link', section: msg('Investigate') },
+  { to: '/history', label: msg('Analysis History'), icon: 'history', section: msg('Investigate') },
+  { to: '/admin/users', label: msg('User Management'), icon: 'users', section: msg('Administration'), permission: 'users:read' },
+  { to: '/admin/audit', label: msg('Audit Log'), icon: 'file-text', section: msg('Administration'), permission: 'audit:read' },
+  { to: '/settings', label: msg('Settings'), icon: 'settings', section: msg('System') },
 ]
 
 export interface AccountLink {
@@ -30,9 +31,9 @@ export interface AccountLink {
 }
 
 export const ACCOUNT_LINKS: readonly AccountLink[] = [
-  { to: '/account', label: 'Profile', icon: 'user' },
-  { to: '/account/security', label: 'Password & security', icon: 'key' },
-  { to: '/account/sessions', label: 'Sessions', icon: 'monitor' },
+  { to: '/account', label: msg('Profile'), icon: 'user' },
+  { to: '/account/security', label: msg('Password & security'), icon: 'key' },
+  { to: '/account/sessions', label: msg('Sessions'), icon: 'monitor' },
 ]
 
 /** Title for the page at `pathname`: the longest matching navigation entry wins. */

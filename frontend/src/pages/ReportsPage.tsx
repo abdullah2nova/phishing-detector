@@ -13,24 +13,27 @@ import { EmptyState, ErrorState, HistoryDisabledState, SkeletonRows } from '../c
 import { StatTile } from '../components/ui/StatTile'
 import { ToggleGroup } from '../components/ui/ToggleGroup'
 import { useApiQuery } from '../hooks/useApiQuery'
+import { categoryNameFromStored } from '../i18n/analysisText'
+import { useI18n } from '../i18n/i18n'
 import { getStats } from '../services/api/endpoints'
 import type { StatsResponse, UrlClassification } from '../types/api'
 import type { StatsScope } from '../types/auth'
 import { formatNumber, formatPercent } from '../utils/format'
 import { formatTypeCounts } from '../utils/plural'
+import { msg } from '../i18n/i18n'
 
 const RANGE_OPTIONS = [
-  { value: 7, label: '7 days' },
-  { value: 14, label: '14 days' },
-  { value: 30, label: '30 days' },
-  { value: 90, label: '90 days' },
+  { value: 7, label: msg('{days} days') },
+  { value: 14, label: msg('{days} days') },
+  { value: 30, label: msg('{days} days') },
+  { value: 90, label: msg('{days} days') },
 ] as const
 
 type RangeDays = (typeof RANGE_OPTIONS)[number]['value']
 
 const SCOPE_OPTIONS = [
-  { value: 'mine', label: 'My analyses' },
-  { value: 'all', label: 'Organization' },
+  { value: 'mine', label: msg('My analyses') },
+  { value: 'all', label: msg('Organization') },
 ] as const
 
 const CLASSIFICATIONS: UrlClassification[] = ['PHISHING', 'SUSPICIOUS', 'UNKNOWN']
@@ -49,6 +52,7 @@ function exportReport(stats: StatsResponse) {
 
 export function ReportsPage() {
   const auth = useAuth()
+  const { t } = useI18n()
   const [days, setDays] = useState<RangeDays>(30)
   const [requestedScope, setScope] = useState<StatsScope>('mine')
   // Organization-wide counts need the analyst role; the server checks it too.
@@ -60,7 +64,7 @@ export function ReportsPage() {
   if (stats.error?.isFeatureDisabled) {
     return (
       <>
-        <PageHeader eyebrow="Monitor" title="Threat Reports" />
+        <PageHeader eyebrow={t('Monitor')} title={t('Threat Reports')} />
         <Card>
           <HistoryDisabledState />
         </Card>
@@ -77,21 +81,36 @@ export function ReportsPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Monitor"
-        title="Threat Reports"
-        description={
+        eyebrow={t('Monitor')}
+        title={t('Threat Reports')}
+        description={t(
           !accountsEnabled(auth.status)
             ? 'Trends and recurring tactics across everything this backend has analyzed.'
             : scope === 'all'
               ? 'Trends and recurring tactics across every account on this server. Counts only; no message content.'
-              : 'Trends and recurring tactics in your own analyses.'
-        }
+              : 'Trends and recurring tactics in your own analyses.',
+        )}
         actions={
           <>
-            {canSeeAll && <ToggleGroup label="Report scope" options={SCOPE_OPTIONS} value={scope} onChange={setScope} />}
-            <ToggleGroup label="Reporting window" options={RANGE_OPTIONS} value={days} onChange={setDays} />
+            {canSeeAll && (
+              <ToggleGroup
+                label={t('Report scope')}
+                options={SCOPE_OPTIONS.map((option) => ({ ...option, label: t(option.label) }))}
+                value={scope}
+                onChange={setScope}
+              />
+            )}
+            <ToggleGroup
+              label={t('Reporting window')}
+              options={RANGE_OPTIONS.map((option) => ({
+                ...option,
+                label: t(option.label, { days: formatNumber(option.value) }),
+              }))}
+              value={days}
+              onChange={setDays}
+            />
             <Button icon="download" disabled={!data} onClick={() => data && exportReport(data)}>
-              Export JSON
+              {t('Export JSON')}
             </Button>
           </>
         }
@@ -99,42 +118,68 @@ export function ReportsPage() {
 
       {stats.error && !data ? (
         <Card>
-          <ErrorState error={stats.error} title="Could not load report data" onRetry={stats.reload} />
+          <ErrorState error={stats.error} title={t('Could not load report data')} onRetry={stats.reload} />
         </Card>
       ) : !data ? (
         <Card>
-          <SkeletonRows rows={8} label="Loading report" />
+          <SkeletonRows rows={8} label={t('Loading report')} />
         </Card>
       ) : data.total_analyzed === 0 ? (
         <Card>
-          <EmptyState icon="chart" title="Nothing to report yet">
-            Reports are built only from real analyses. Analyze messages or scan URLs and they will appear here.
+          <EmptyState icon="chart" title={t('Nothing to report yet')}>
+            {t('Reports are built only from real analyses. Analyze messages or scan URLs and they will appear here.')}
           </EmptyState>
         </Card>
       ) : (
         <div className="stack" aria-busy={stats.isLoading}>
           <div className="grid grid--stats">
-            <StatTile label={`Analyses · last ${days} days`} value={windowTotal} meta={formatTypeCounts(windowMessages, windowUrls, formatNumber)} />
             <StatTile
-              label={`High risk · last ${days} days`}
+              label={t('Analyses · last {days} days', { days: formatNumber(days) })}
+              value={windowTotal}
+              meta={formatTypeCounts(windowMessages, windowUrls, formatNumber, t)}
+            />
+            <StatTile
+              label={t('High risk · last {days} days', { days: formatNumber(days) })}
               swatch="high"
               value={windowHigh}
-              meta={windowTotal ? `${formatPercent(windowHigh, windowTotal)} of the window` : 'No analyses in window'}
+              meta={
+                windowTotal
+                  ? t('{percent} of the window', { percent: formatPercent(windowHigh, windowTotal) })
+                  : t('No analyses in window')
+              }
             />
-            <StatTile label="URLs analyzed · all stored" value={data.urls_analyzed} meta="Scans plus links found in messages" />
-            <StatTile label="Average score · all stored" value={data.average_score} format={(value) => value.toFixed(1)} />
+            <StatTile
+              label={t('URLs analyzed · all stored')}
+              value={data.urls_analyzed}
+              meta={t('Scans plus links found in messages')}
+            />
+            <StatTile
+              label={t('Average score · all stored')}
+              value={data.average_score}
+              format={(value) => value.toFixed(1)}
+            />
           </div>
 
-          <Card title="Analysis volume" subtitle={`Per UTC day, last ${days} days, stacked by risk level`}>
+          <Card
+            title={t('Analysis volume')}
+            subtitle={t('Per UTC day, last {days} days, stacked by risk level', { days: formatNumber(days) })}
+          >
             {windowTotal === 0 ? (
-              <EmptyState compact icon="chart" title={`No analyses in the last ${days} days`} />
+              <EmptyState
+                compact
+                icon="chart"
+                title={t('No analyses in the last {days} days', { days: formatNumber(days) })}
+              />
             ) : (
-              <TimelineChart series={windowSeries} title={`Analyses per day, last ${days} days`} />
+              <TimelineChart
+                series={windowSeries}
+                title={t('Analyses per day, last {days} days', { days: formatNumber(days) })}
+              />
             )}
           </Card>
 
           <div className="grid grid--2">
-            <Card title="Risk by analysis type" subtitle="All stored records">
+            <Card title={t('Risk by analysis type')} subtitle={t('All stored records')}>
               <div className="stack">
                 {(['message', 'url'] as const).map((type) => {
                   const breakdown = data.by_type[type]
@@ -143,12 +188,15 @@ export function ReportsPage() {
                       <div className="row row--between">
                         <RecordTypeLabel type={type} />
                         <span className="muted tabular">
-                          {formatNumber(breakdown.total)} total · avg {breakdown.average_score.toFixed(1)}
+                          {t('{total} total · avg {average}', {
+                            total: formatNumber(breakdown.total),
+                            average: breakdown.average_score.toFixed(1),
+                          })}
                         </span>
                       </div>
                       <RiskDistributionBar
                         counts={breakdown.by_level}
-                        label={type === 'url' ? 'URL scans by risk level' : 'Messages by risk level'}
+                        label={t(type === 'url' ? 'URL scans by risk level' : 'Messages by risk level')}
                       />
                     </div>
                   )
@@ -156,17 +204,17 @@ export function ReportsPage() {
               </div>
             </Card>
 
-            <Card title="URL verdicts" subtitle="Local classification of every URL finding">
+            <Card title={t('URL verdicts')} subtitle={t('Local classification of every URL finding')}>
               <table className="table">
-                <caption className="visually-hidden">URL findings by classification</caption>
+                <caption className="visually-hidden">{t('URL findings by classification')}</caption>
                 <thead>
                   <tr>
-                    <th scope="col">Classification</th>
+                    <th scope="col">{t('Classification')}</th>
                     <th scope="col" className="num">
-                      Findings
+                      {t('Findings')}
                     </th>
                     <th scope="col" className="num">
-                      Share
+                      {t('Share')}
                     </th>
                   </tr>
                 </thead>
@@ -183,40 +231,55 @@ export function ReportsPage() {
                 </tbody>
               </table>
               <p className="chart-caption">
-                “No local verdict” means the offline rules found too little evidence either way, not that the URL is
-                safe.
+                {t(
+                  '“No local verdict” means the offline rules found too little evidence either way, not that the URL is safe.',
+                )}
               </p>
             </Card>
           </div>
 
           <div className="grid grid--2">
-            <Card title="Social-engineering tactics" subtitle="Messages that triggered each tactic · all stored">
+            <Card
+              title={t('Social-engineering tactics')}
+              subtitle={t('Messages that triggered each tactic · all stored')}
+            >
               {data.message_patterns.length === 0 ? (
-                <EmptyState compact title="No tactics detected in stored messages" />
+                <EmptyState compact title={t('No tactics detected in stored messages')} />
               ) : (
                 <BarList
-                  label="Messages per social-engineering tactic"
-                  items={data.message_patterns.map((item) => ({ key: item.category, label: item.category, value: item.count }))}
+                  label={t('Messages per social-engineering tactic')}
+                  items={data.message_patterns.map((item) => ({
+                    key: item.category,
+                    label: categoryNameFromStored(item.category, t),
+                    value: item.count,
+                  }))}
                 />
               )}
             </Card>
 
-            <Card title="Top URL indicators" subtitle="URL findings that raised each scored indicator · all stored">
+            <Card
+              title={t('Top URL indicators')}
+              subtitle={t('URL findings that raised each scored indicator · all stored')}
+            >
               {data.url_signals.length === 0 ? (
-                <EmptyState compact title="No scored URL indicators yet" />
+                <EmptyState compact title={t('No scored URL indicators yet')} />
               ) : (
                 <BarList
-                  label="URL findings per indicator"
-                  items={data.url_signals.map((item) => ({ key: item.type, label: item.title, value: item.count }))}
+                  label={t('URL findings per indicator')}
+                  items={data.url_signals.map((item) => ({ key: item.type, label: t(item.title), value: item.count }))}
                 />
               )}
             </Card>
           </div>
 
           <Notice>
-            Source: <code>/api/stats</code>. Window figures use UTC days; “all stored” figures cover the{' '}
-            {formatNumber(data.total_analyzed)} records in the backend's {data.storage.backend} store
-            {data.storage.persistent ? '.' : ', which resets when the server restarts.'}
+            {t('Source:')} <code>/api/stats</code>.{' '}
+            {t(
+              data.storage.persistent
+                ? "Window figures use UTC days; “all stored” figures cover the {count} records in the backend's {store} store."
+                : "Window figures use UTC days; “all stored” figures cover the {count} records in the backend's {store} store, which resets when the server restarts.",
+              { count: formatNumber(data.total_analyzed), store: t(data.storage.backend) },
+            )}
           </Notice>
         </div>
       )}

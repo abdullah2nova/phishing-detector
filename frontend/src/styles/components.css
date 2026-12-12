@@ -153,7 +153,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  color: #ff8b8c;
+  color: var(--danger-text);
   font-size: var(--fs-sm);
 }
 
@@ -202,7 +202,7 @@
 .select {
   width: auto;
   min-width: 140px;
-  padding-right: var(--space-8);
+  padding-inline-end: var(--space-8);
   appearance: none;
   background-image: linear-gradient(45deg, transparent 50%, var(--text-2) 50%),
     linear-gradient(135deg, var(--text-2) 50%, transparent 50%);
@@ -217,7 +217,7 @@
 
 .input-with-icon .icon {
   position: absolute;
-  left: 11px;
+  inset-inline-start: 11px;
   top: 50%;
   transform: translateY(-50%);
   color: var(--text-3);
@@ -225,7 +225,7 @@
 }
 
 .input-with-icon .input {
-  padding-left: 34px;
+  padding-inline-start: 34px;
 }
 
 .form-actions {
@@ -357,7 +357,7 @@
 }
 
 .score__max {
-  margin-left: 2px;
+  margin-inline-start: 2px;
   color: var(--text-3);
   font-size: var(--fs-lg);
   font-weight: 500;
@@ -474,7 +474,7 @@
 
 .state--error .state__icon {
   background: var(--risk-high-soft);
-  color: #ff8b8c;
+  color: var(--danger-text);
 }
 
 .state__title {
@@ -576,7 +576,7 @@
   font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
-  text-align: left;
+  text-align: start;
   text-transform: uppercase;
   white-space: nowrap;
 }
@@ -605,7 +605,7 @@
 }
 
 .table .num {
-  text-align: right;
+  text-align: end;
   font-variant-numeric: tabular-nums;
 }
 
@@ -628,7 +628,7 @@
   padding: 0;
   border: 0;
   background: transparent;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
 }
 
@@ -647,6 +647,10 @@
   gap: var(--space-2) var(--space-5);
   margin: 0;
   font-size: var(--fs-sm);
+}
+
+.kv--compact {
+  gap: var(--space-1) var(--space-4);
 }
 
 .kv dt {
@@ -744,7 +748,7 @@
   color: var(--text-2);
   font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
-  text-align: right;
+  text-align: end;
   white-space: nowrap;
 }
 
@@ -891,16 +895,16 @@
   display: flex;
   align-items: center;
   min-width: 0;
-  padding-left: var(--space-2);
+  padding-inline-start: var(--space-2);
   border-radius: 4px;
-  color: #ffffff;
+  color: var(--on-risk);
   font-size: var(--fs-xs);
   font-weight: 600;
   white-space: nowrap;
 }
 
 .segbar__part--medium {
-  color: #0b0b0b;
+  color: var(--on-risk-medium);
 }
 
 .segbar--empty {
@@ -946,7 +950,7 @@
 
 .columns__hit:focus-visible,
 .columns__hit--active {
-  fill: rgba(163, 179, 203, 0.07);
+  fill: var(--hover-fill);
 }
 
 .tooltip {
@@ -1020,7 +1024,7 @@
 .barlist__value {
   color: var(--text-1);
   font-variant-numeric: tabular-nums;
-  text-align: right;
+  text-align: end;
 }
 
 .chart-caption {
@@ -1087,7 +1091,7 @@
   }
 
   .signal__weight {
-    text-align: left;
+    text-align: start;
   }
 
   .barlist__row {
@@ -1120,4 +1124,44 @@
     padding-left: var(--space-3);
     padding-right: var(--space-3);
   }
+}
+
+/* ---------- Right-to-left ---------- */
+
+/* Icons that point along the reading direction mirror in Arabic. */
+[dir='rtl'] .icon--directional {
+  transform: scaleX(-1);
+}
+
+/* The selected-row marker sits on the reading-start edge. */
+[dir='rtl'] .table--interactive tbody tr[data-selected='true'] td:first-child {
+  box-shadow: inset -3px 0 0 var(--accent);
+}
+
+/* The timeline keeps time running left to right, as Arabic charts conventionally do.
+   Meters and distribution bars mirror with the page. */
+.columns {
+  direction: ltr;
+}
+
+/* Arabic script needs a little more line height than Latin at the same size. */
+:root[lang='ar'] body {
+  line-height: 1.65;
+}
+
+:root[lang='ar'] .page-header__eyebrow,
+:root[lang='ar'] .nav__section,
+:root[lang='ar'] .table th {
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* ---------- Synthetic demo samples ---------- */
+.sample-badge {
+  margin-block-start: 4px;
+  font-weight: 500;
+}
+
+.sample-picker .select {
+  max-width: 100%;
 }

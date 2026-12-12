@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n/i18n'
 import { formatNumber } from '../../utils/format'
 
 export interface BarListItem {
@@ -18,11 +19,12 @@ interface BarListProps {
  * Rendered as a list so the numbers are real text for assistive tech.
  */
 export function BarList({ items, label, maxItems = 8 }: BarListProps) {
+  const { t } = useI18n()
   const sorted = [...items].sort((a, b) => b.value - a.value)
   const visible = sorted.slice(0, maxItems)
   const rest = sorted.slice(maxItems)
   if (rest.length > 0) {
-    visible.push({ key: '__other', label: `Other (${rest.length})`, value: rest.reduce((sum, item) => sum + item.value, 0) })
+    visible.push({ key: '__other', label: t('Other ({count})', { count: formatNumber(rest.length) }), value: rest.reduce((sum, item) => sum + item.value, 0) })
   }
   const max = Math.max(1, ...visible.map((item) => item.value))
 

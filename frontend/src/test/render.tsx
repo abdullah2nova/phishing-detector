@@ -6,6 +6,7 @@ import { AppRoutes } from '../app/App'
 import type { AuthState } from '../app/auth'
 import { AuthProvider } from '../app/AuthProvider'
 import { PreferencesProvider } from '../app/PreferencesProvider'
+import { SamplesProvider } from '../app/SamplesProvider'
 
 /**
  * Most tests exercise the local workspace, so the auth state starts there
@@ -19,7 +20,9 @@ export function renderWithProviders(ui: ReactElement, route = '/', auth: Partial
     <PreferencesProvider>
       <ApiStatusProvider>
         <AuthProvider initialState={auth}>
-          <MemoryRouter initialEntries={[route]}>{ui}</MemoryRouter>
+          <SamplesProvider>
+            <MemoryRouter initialEntries={[route]}>{ui}</MemoryRouter>
+          </SamplesProvider>
         </AuthProvider>
       </ApiStatusProvider>
     </PreferencesProvider>,

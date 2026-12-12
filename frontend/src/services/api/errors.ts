@@ -1,4 +1,6 @@
+import type { I18n } from '../../i18n/i18n'
 import type { ApiErrorBody } from '../../types/api'
+import { msg } from '../../i18n/i18n'
 
 export type ApiErrorKind =
   /** The server answered with a non-2xx status. */
@@ -64,22 +66,35 @@ export function isApiErrorBody(value: unknown): value is ApiErrorBody {
 }
 
 const STATUS_FALLBACK_MESSAGES: Record<number, string> = {
-  400: 'The request was rejected as invalid.',
-  401: 'Sign in to continue.',
-  403: "You don't have permission to do that.",
-  404: 'This endpoint is not available on the server.',
-  413: 'The submitted content is too large.',
-  429: 'Too many requests. Please wait a moment and try again.',
-  500: 'The server encountered an internal error.',
-  502: 'A service the analyzer depends on is unavailable.',
-  503: 'The service is temporarily unavailable.',
+  400: msg('The request was rejected as invalid.'),
+  401: msg('Sign in to continue.'),
+  403: msg("You don't have permission to do that."),
+  404: msg('This endpoint is not available on the server.'),
+  413: msg('The submitted content is too large.'),
+  429: msg('Too many requests. Please wait a moment and try again.'),
+  500: msg('The server encountered an internal error.'),
+  502: msg('A service the analyzer depends on is unavailable.'),
+  503: msg('The service is temporarily unavailable.'),
 }
 
 export function fallbackMessageForStatus(status: number): string {
   return STATUS_FALLBACK_MESSAGES[status] ?? `The server responded with status ${status}.`
 }
 
+/**
+ * The error message in the interface language. Known messages (client-side
+ * ones and the backend's common validation messages) are translated; an
+ * unknown server message is shown after the translated meaning of its status,
+ * so an Arabic reader always gets an Arabic explanation.
+ */
+export function localizeError(error: ApiError, { t, lang }: Pick<I18n, 't' | 'lang'>): string {
+  const translated = t(error.message)
+  if (lang === 'en' || translated !== error.message) return translated
+  const generic = t((error.status && STATUS_FALLBACK_MESSAGES[error.status]) || 'Request failed')
+  return `${generic} (${error.message})`
+}
+
 export function toApiError(error: unknown): ApiError {
   if (error instanceof ApiError) return error
-  return new ApiError('network', 'An unexpected client error occurred.')
+  return new ApiError('network', msg('An unexpected client error occurred.'))
 }

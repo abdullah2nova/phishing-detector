@@ -13,7 +13,7 @@
   height: 100vh;
   padding: var(--space-5) var(--space-3);
   background: var(--surface-sunken);
-  border-right: 1px solid var(--border);
+  border-inline-end: 1px solid var(--border);
   overflow-y: auto;
 }
 
@@ -35,7 +35,7 @@
   width: 34px;
   height: 34px;
   border-radius: var(--radius-md);
-  background: linear-gradient(145deg, rgba(34, 184, 207, 0.22), rgba(34, 184, 207, 0.06));
+  background: var(--brand-gradient);
   border: 1px solid var(--accent-border);
   color: var(--accent-strong);
 }
@@ -93,11 +93,12 @@
 .nav__link[aria-current='page']::before {
   content: '';
   position: absolute;
-  left: -12px;
+  inset-inline-start: -12px;
   top: 8px;
   bottom: 8px;
   width: 3px;
-  border-radius: 0 3px 3px 0;
+  border-start-end-radius: 3px;
+  border-end-end-radius: 3px;
   background: var(--accent);
 }
 
@@ -156,7 +157,7 @@
   background: var(--surface-1);
   color: var(--text-2);
   font-size: var(--fs-sm);
-  text-align: left;
+  text-align: start;
   cursor: pointer;
 }
 
@@ -174,8 +175,8 @@
 }
 
 .api-status--online .api-status__dot {
-  background: #2fbf71;
-  box-shadow: 0 0 0 3px rgba(47, 191, 113, 0.18);
+  background: var(--ok);
+  box-shadow: 0 0 0 3px var(--ok-ring);
 }
 
 .api-status--offline .api-status__dot {
@@ -307,7 +308,7 @@
   .sidebar {
     position: fixed;
     z-index: 40;
-    left: 0;
+    inset-inline-start: 0;
     top: 0;
     width: min(300px, 86vw);
     transform: translateX(-100%);
@@ -315,7 +316,12 @@
     box-shadow: var(--shadow-pop);
   }
 
-  .sidebar--open {
+  [dir='rtl'] .sidebar {
+    transform: translateX(100%);
+  }
+
+  .sidebar--open,
+  [dir='rtl'] .sidebar--open {
     transform: translateX(0);
   }
 
@@ -324,7 +330,7 @@
     inset: 0;
     z-index: 30;
     display: block;
-    background: rgba(3, 7, 15, 0.6);
+    background: var(--scrim);
     border: 0;
   }
 
@@ -336,7 +342,7 @@
     align-items: center;
     gap: var(--space-3);
     padding: var(--space-3) var(--space-4);
-    background: rgba(10, 16, 32, 0.92);
+    background: var(--topbar-bg);
     border-bottom: 1px solid var(--border);
     backdrop-filter: blur(8px);
   }
@@ -346,7 +352,7 @@
   }
 
   .topbar__status {
-    margin-left: auto;
+    margin-inline-start: auto;
   }
 
   .content {

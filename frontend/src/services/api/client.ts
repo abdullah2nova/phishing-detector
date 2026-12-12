@@ -1,4 +1,5 @@
 import { ApiError, fallbackMessageForStatus, isApiErrorBody } from './errors'
+import { msg } from '../../i18n/i18n'
 
 export const DEFAULT_TIMEOUT_MS = 15_000
 
@@ -129,12 +130,12 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     })
   } catch {
     if (timedOut) {
-      throw new ApiError('timeout', 'The server did not respond in time.', { requestId })
+      throw new ApiError('timeout', msg('The server did not respond in time.'), { requestId })
     }
     if (controller.signal.aborted) {
-      throw new ApiError('aborted', 'The request was cancelled.', { requestId })
+      throw new ApiError('aborted', msg('The request was cancelled.'), { requestId })
     }
-    throw new ApiError('network', 'Cannot reach the PhishGuard API. Check that the backend is running.', {
+    throw new ApiError('network', msg('Cannot reach the PhishGuard API. Check that the backend is running.'), {
       requestId,
     })
   } finally {
@@ -172,7 +173,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   }
 
   if (typeof payload !== 'object' || payload === null) {
-    throw new ApiError('invalid_response', 'The server returned an unexpected response.', {
+    throw new ApiError('invalid_response', msg('The server returned an unexpected response.'), {
       status: response.status,
       requestId: responseRequestId,
     })

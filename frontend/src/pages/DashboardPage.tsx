@@ -15,6 +15,7 @@ import { EmptyState, ErrorState, HistoryDisabledState, SkeletonRows } from '../c
 import { StatTile } from '../components/ui/StatTile'
 import { Timestamp } from '../components/ui/Timestamp'
 import { useApiQuery } from '../hooks/useApiQuery'
+import { useI18n } from '../i18n/i18n'
 import { getHistory, getStats } from '../services/api/endpoints'
 import { formatNumber, formatPercent } from '../utils/format'
 import { formatTypeCounts } from '../utils/plural'
@@ -24,6 +25,7 @@ const TIMELINE_DAYS = 14
 export function DashboardPage() {
   const { preferences } = usePreferences()
   const { status } = useAuth()
+  const { t } = useI18n()
   const navigate = useNavigate()
   const refreshIntervalMs = preferences.dashboardRefreshSec * 1000
 
@@ -46,16 +48,16 @@ export function DashboardPage() {
 
   const header = (
     <PageHeader
-      eyebrow="Monitor"
-      title="Security overview"
-      description="Live figures from this Phishing Guard backend's analysis history."
+      eyebrow={t('Monitor')}
+      title={t('Security overview')}
+      description={t("Live figures from this Phishing Guard backend's analysis history.")}
       actions={
         <>
           <Link className="btn btn--secondary" to="/scan">
-            <Icon name="link" /> Scan URL
+            <Icon name="link" /> {t('Scan URL')}
           </Link>
           <Link className="btn btn--primary" to="/analyze">
-            <Icon name="message" /> Analyze message
+            <Icon name="message" /> {t('Analyze message')}
           </Link>
         </>
       }
@@ -76,7 +78,7 @@ export function DashboardPage() {
   const data = stats.data
   const total = data?.total_analyzed ?? null
   const level = (key: 'LOW' | 'MEDIUM' | 'HIGH') => (data ? (data.by_level[key] ?? 0) : null)
-  const share = (value: number | null) => (value !== null && total ? `${formatPercent(value, total)} of analyses` : undefined)
+  const share = (value: number | null) => (value !== null && total ? t('{percent} of analyses', { percent: formatPercent(value, total) }) : undefined)
 
   return (
     <>
@@ -84,60 +86,60 @@ export function DashboardPage() {
       <div className="stack">
         {stats.error && !data ? (
           <Card>
-            <ErrorState error={stats.error} title="Could not load statistics" onRetry={reloadAll} />
+            <ErrorState error={stats.error} title={t('Could not load statistics')} onRetry={reloadAll} />
           </Card>
         ) : (
           <div className="grid grid--stats" aria-busy={!data}>
             <StatTile
-              label="Total analyses"
+              label={t('Total analyses')}
               value={total}
               meta={
                 data
-                  ? formatTypeCounts(data.by_type.message.total, data.by_type.url.total, formatNumber)
+                  ? formatTypeCounts(data.by_type.message.total, data.by_type.url.total, formatNumber, t)
                   : undefined
               }
             />
-            <StatTile label="High risk" swatch="high" value={level('HIGH')} meta={share(level('HIGH'))} />
-            <StatTile label="Medium risk" swatch="medium" value={level('MEDIUM')} meta={share(level('MEDIUM'))} />
-            <StatTile label="Low risk" swatch="low" value={level('LOW')} meta={share(level('LOW'))} />
+            <StatTile label={t('High risk')} swatch="high" value={level('HIGH')} meta={share(level('HIGH'))} />
+            <StatTile label={t('Medium risk')} swatch="medium" value={level('MEDIUM')} meta={share(level('MEDIUM'))} />
+            <StatTile label={t('Low risk')} swatch="low" value={level('LOW')} meta={share(level('LOW'))} />
             <StatTile
-              label="Average risk score"
+              label={t('Average risk score')}
               value={data ? data.average_score : null}
               format={(value) => value.toFixed(1)}
-              meta="Mean of 0–100 scores"
+              meta={t('Mean of 0–100 scores')}
             />
           </div>
         )}
 
         <div className="grid grid--main-side">
           <Card
-            title="Analysis activity"
-            subtitle={`Last ${TIMELINE_DAYS} days by risk level · UTC days`}
+            title={t('Analysis activity')}
+            subtitle={t('Last {days} days by risk level · UTC days', { days: formatNumber(TIMELINE_DAYS) })}
             actions={
               <Button variant="ghost" size="sm" icon="refresh" onClick={reloadAll} loading={isRefreshing}>
-                Refresh
+                {t('Refresh')}
               </Button>
             }
           >
             {data ? (
               data.total_analyzed === 0 ? (
-                <EmptyState compact icon="chart" title="No activity yet">
-                  Charts fill in as messages and URLs are analyzed.
+                <EmptyState compact icon="chart" title={t('No activity yet')}>
+                  {t('Charts fill in as messages and URLs are analyzed.')}
                 </EmptyState>
               ) : (
-                <TimelineChart series={data.timeline.series} title={`Analyses per day, last ${TIMELINE_DAYS} days`} />
+                <TimelineChart series={data.timeline.series} title={t('Analyses per day, last {days} days', { days: formatNumber(TIMELINE_DAYS) })} />
               )
             ) : stats.error ? (
               <ErrorState compact error={stats.error} onRetry={stats.reload} />
             ) : (
-              <SkeletonRows rows={5} label="Loading activity" />
+              <SkeletonRows rows={5} label={t('Loading activity')} />
             )}
           </Card>
 
-          <Card title="Risk distribution" subtitle="All stored analyses">
+          <Card title={t('Risk distribution')} subtitle={t('All stored analyses')}>
             {data ? (
               <div className="stack">
-                <RiskDistributionBar counts={data.by_level} label="Risk distribution of all stored analyses" />
+                <RiskDistributionBar counts={data.by_level} label={t('Risk distribution of all stored analyses')} />
                 <div className="stack stack--sm">
                   {(['message', 'url'] as const).map((type) => (
                     <div key={type} className="stack stack--sm" style={{ gap: 6 }}>
@@ -148,7 +150,7 @@ export function DashboardPage() {
                       <RiskDistributionBar
                         thin
                         counts={data.by_type[type].by_level}
-                        label={type === 'url' ? 'URL scan risk distribution' : 'Message risk distribution'}
+                        label={t(type === 'url' ? 'URL scan risk distribution' : 'Message risk distribution')}
                       />
                     </div>
                   ))}
@@ -157,37 +159,37 @@ export function DashboardPage() {
             ) : stats.error ? (
               <ErrorState compact error={stats.error} onRetry={stats.reload} />
             ) : (
-              <SkeletonRows rows={3} label="Loading distribution" />
+              <SkeletonRows rows={3} label={t('Loading distribution')} />
             )}
           </Card>
         </div>
 
         <div className="grid grid--main-side">
           <Card
-            title="Recent activity"
+            title={t('Recent activity')}
             flush
             actions={
               <Link className="btn btn--ghost btn--sm" to="/history">
-                View all <Icon name="arrow" />
+                {t('View all')} <Icon name="arrow" />
               </Link>
             }
           >
             {recent.error ? (
               <ErrorState compact error={recent.error} onRetry={recent.reload} />
             ) : !recent.data ? (
-              <SkeletonRows rows={5} label="Loading recent activity" />
+              <SkeletonRows rows={5} label={t('Loading recent activity')} />
             ) : recent.data.results.length === 0 ? (
               <EmptyState
-                title="No analyses yet"
+                title={t('No analyses yet')}
                 action={
                   <Link className="btn btn--primary btn--sm" to="/analyze">
-                    Analyze your first message
+                    {t('Analyze your first message')}
                   </Link>
                 }
               />
             ) : (
               <HistoryTable
-                caption="Most recent analyses"
+                caption={t('Most recent analyses')}
                 records={recent.data.results}
                 relativeTime
                 onSelect={(record) => openRecord(record.id)}
@@ -195,14 +197,14 @@ export function DashboardPage() {
             )}
           </Card>
 
-          <Card title="Latest high-risk detections" subtitle="Score 50 or above">
+          <Card title={t('Latest high-risk detections')} subtitle={t('Score 50 or above')}>
             {highRisk.error ? (
               <ErrorState compact error={highRisk.error} onRetry={highRisk.reload} />
             ) : !highRisk.data ? (
-              <SkeletonRows rows={4} label="Loading detections" />
+              <SkeletonRows rows={4} label={t('Loading detections')} />
             ) : highRisk.data.results.length === 0 ? (
-              <EmptyState compact icon="shield" title="No high-risk detections recorded">
-                That reflects only what has been analyzed here, not the absence of threats.
+              <EmptyState compact icon="shield" title={t('No high-risk detections recorded')}>
+                {t('That reflects only what has been analyzed here, not the absence of threats.')}
               </EmptyState>
             ) : (
               <ul className="signal-list">
@@ -224,7 +226,7 @@ export function DashboardPage() {
                       </span>
                       <span className="signal__weight">
                         <strong>{recordScore(record)}</strong>
-                        score
+                        {t('score')}
                       </span>
                     </button>
                   </li>
@@ -236,9 +238,15 @@ export function DashboardPage() {
 
         {data && (
           <Notice>
-            Figures cover {status === 'signed-in' ? 'your' : 'the'} {formatNumber(data.total_analyzed)} analyses in the backend's {data.storage.backend} store
-            {data.storage.max_items != null ? ` (most recent ${formatNumber(data.storage.max_items)} kept).` : '.'}
-            {!data.storage.persistent && ' History is not persistent and resets when the API server restarts.'}
+            {t(
+              status === 'signed-in'
+                ? "Figures cover your {count} analyses in the backend's {store} store."
+                : "Figures cover the {count} analyses in the backend's {store} store.",
+              { count: formatNumber(data.total_analyzed), store: t(data.storage.backend) },
+            )}
+            {data.storage.max_items != null &&
+              ` ${t('The most recent {max} are kept.', { max: formatNumber(data.storage.max_items) })}`}
+            {!data.storage.persistent && ` ${t('History is not persistent and resets when the API server restarts.')}`}
           </Notice>
         )}
       </div>

@@ -1,16 +1,32 @@
-import type { Preferences } from '../app/preferences'
+import type { Language, Preferences } from '../app/preferences'
 
 type TimeDisplay = Preferences['timeDisplay']
 
 /**
- * The interface is written in English, so numbers and dates use one matching
- * locale. Relying on the OS default mixed, e.g., Arabic-Indic digits into English
- * text. Time zones still follow the user's preference (local or UTC).
+ * Numbers and dates follow the interface language, never the OS default
+ * (which mixed, e.g., Arabic-Indic digits into English text). Arabic uses
+ * Arabic month and day names with Western digits, as Saudi interfaces
+ * commonly do, and the Gregorian calendar. Time zones follow the user's
+ * preference (local or UTC).
  */
-export const UI_LOCALE = 'en-US'
+export const UI_LOCALES: Record<Language, string> = { en: 'en-US', ar: 'ar-u-nu-latn-ca-gregory' }
 
-const numberFormatter = new Intl.NumberFormat(UI_LOCALE)
-const compactFormatter = new Intl.NumberFormat(UI_LOCALE, { notation: 'compact', maximumFractionDigits: 1 })
+let uiLocale = UI_LOCALES.en
+let numberFormatter = new Intl.NumberFormat(uiLocale)
+let compactFormatter = new Intl.NumberFormat(uiLocale, { notation: 'compact', maximumFractionDigits: 1 })
+
+/** Called by the preferences provider whenever the interface language changes. */
+export function setFormatLanguage(language: Language): void {
+  const locale = UI_LOCALES[language] ?? UI_LOCALES.en
+  if (locale === uiLocale) return
+  uiLocale = locale
+  numberFormatter = new Intl.NumberFormat(uiLocale)
+  compactFormatter = new Intl.NumberFormat(uiLocale, { notation: 'compact', maximumFractionDigits: 1 })
+}
+
+export function currentLocale(): string {
+  return uiLocale
+}
 
 export function formatNumber(value: number): string {
   return numberFormatter.format(value)
@@ -34,8 +50,8 @@ function parseDate(iso: string): Date | null {
 
 export function formatDateTime(iso: string, timeDisplay: TimeDisplay): string {
   const date = parseDate(iso)
-  if (!date) return 'Unknown time'
-  const formatted = new Intl.DateTimeFormat(UI_LOCALE, {
+  if (!date) return uiLocale === UI_LOCALES.ar ? 'وقت غير معروف' : 'Unknown time'
+  const formatted = new Intl.DateTimeFormat(uiLocale, {
     year: 'numeric',
     month: 'short',
     day: '2-digit',
@@ -49,9 +65,9 @@ export function formatDateTime(iso: string, timeDisplay: TimeDisplay): string {
 
 export function formatRelativeTime(iso: string, now: Date = new Date()): string {
   const date = parseDate(iso)
-  if (!date) return 'Unknown time'
+  if (!date) return uiLocale === UI_LOCALES.ar ? 'وقت غير معروف' : 'Unknown time'
   const seconds = Math.round((date.getTime() - now.getTime()) / 1000)
-  const formatter = new Intl.RelativeTimeFormat(UI_LOCALE, { numeric: 'auto' })
+  const formatter = new Intl.RelativeTimeFormat(uiLocale, { numeric: 'auto' })
   const abs = Math.abs(seconds)
   if (abs < 60) return formatter.format(seconds, 'second')
   if (abs < 3600) return formatter.format(Math.round(seconds / 60), 'minute')
@@ -63,7 +79,7 @@ export function formatRelativeTime(iso: string, now: Date = new Date()): string 
 export function formatUtcDay(day: string, style: 'short' | 'long' = 'short'): string {
   const date = parseDate(`${day}T00:00:00Z`)
   if (!date) return day
-  return new Intl.DateTimeFormat(UI_LOCALE, {
+  return new Intl.DateTimeFormat(uiLocale, {
     month: 'short',
     day: 'numeric',
     weekday: style === 'long' ? 'short' : undefined,

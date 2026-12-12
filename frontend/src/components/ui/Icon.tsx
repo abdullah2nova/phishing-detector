@@ -39,6 +39,9 @@ const PATHS = {
 
 export type IconName = keyof typeof PATHS
 
+/** Icons that point along the reading direction; they mirror in right-to-left layouts. */
+const DIRECTIONAL: ReadonlySet<IconName> = new Set<IconName>(['arrow', 'log-out'])
+
 interface IconProps extends Omit<SVGProps<SVGSVGElement>, 'name'> {
   name: IconName
   size?: number
@@ -48,7 +51,7 @@ interface IconProps extends Omit<SVGProps<SVGSVGElement>, 'name'> {
 export function Icon({ name, size = 16, title, ...rest }: IconProps) {
   return (
     <svg
-      className="icon"
+      className={DIRECTIONAL.has(name) ? 'icon icon--directional' : 'icon'}
       width={size}
       height={size}
       viewBox="0 0 24 24"
