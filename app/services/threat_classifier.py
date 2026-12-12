@@ -77,7 +77,11 @@ def ai_is_configured() -> bool:
     return anthropic is not None and bool(os.environ.get("ANTHROPIC_API_KEY"))
 
 
-def _ai_analysis(message: str, request_timeout: float | None = None) -> Optional[AIFinding]:
+AI_BUDGET_EXHAUSTED = "AI analysis was skipped: the service's AI usage limit has been reached."
+
+
+def _ai_analysis(message: str, request_timeout: float | None = None, *, allowed: bool = True,
+                 max_input_chars: int | None = None) -> Optional[AIFinding]:
     """Perform optional semantic analysis via Claude Haiku 4.5 API.
 
     Returns None immediately if not configured (no package or API key).
@@ -126,9 +130,17 @@ def _ai_analysis(message: str, request_timeout: float | None = None) -> Optional
         - All conversation is discarded after scoring (no history)
         - Cost scales with message length; long emails cost more
         - Rate limits and quotas apply per Anthropic account
+        - ``allowed=False`` (the service's AI budget is used up, see
+          app.security.ai_budget_allows) skips the call; the result says so
+        - Only the first ``max_input_chars`` characters are sent, which caps
+          the cost of one call
     """
     if not ai_is_configured():
         return None
+    if not allowed:
+        return AIFinding(score=0, level="LOW", confidence="low", summary="", error=AI_BUDGET_EXHAUSTED)
+    if max_input_chars is not None:
+        message = message[:max_input_chars]
 
     try:
         client = anthropic.Anthropic(timeout=request_timeout)
@@ -229,7 +241,8 @@ def _parse_ai_response(raw_text: str) -> AIFinding:
         red_flags=[str(flag) for flag in red_flags][:8],
     )
 
-def classify_message(message: str, request_timeout: float | None = None) -> AnalysisResult:
+def classify_message(message: str, request_timeout: float | None = None, *, ai_allowed: bool = True,
+                     ai_max_input_chars: int | None = None) -> AnalysisResult:
     """Run every analysis layer on a message and return one combined verdict.
 
     Orchestrates the complete phishing detection pipeline:
@@ -292,7 +305,8 @@ def classify_message(message: str, request_timeout: float | None = None) -> Anal
     pattern_analysis = analyze_behavior_patterns(message)
     pattern_score = int(pattern_analysis["score"])
 
-    ai_finding = _ai_analysis(message, request_timeout=request_timeout)
+    ai_finding = _ai_analysis(message, request_timeout=request_timeout, allowed=ai_allowed,
+                              max_input_chars=ai_max_input_chars)
     ai_score = ai_finding.score if (ai_finding is not None and not ai_finding.error) else 0
 
     overall_score = min(100, max(keyword_score, url_score, pattern_score, ai_score))

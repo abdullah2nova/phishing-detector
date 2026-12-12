@@ -12,6 +12,9 @@ from flask import Flask, Response, current_app, g, request
 from werkzeug.exceptions import RequestEntityTooLarge, TooManyRequests
 
 REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+# Endpoints that run the analysis engine. They share one per-client budget
+# (RATE_LIMIT per minute), so switching endpoints does not double it.
+ANALYSIS_ENDPOINTS = frozenset({"analyze.analyze_message_route", "url_check.url_check_route"})
 
 
 class InMemoryRateLimiter:
@@ -59,6 +62,30 @@ class InMemoryRateLimiter:
             del self._requests[key]
 
 
+def ai_budget_allows() -> bool:
+    """Spend one call of this process's AI budget, or say it is used up.
+
+    The AI provider is billed per call, and every client shares one account,
+    so per-client rate limits alone do not cap the bill: AI_MAX_CALLS_PER_DAY
+    and AI_MAX_CALLS_PER_MINUTE cap all clients together. The budget is per
+    process (multiply by workers and instances); set a hard spend limit at the
+    provider as well. When it is used up, analyses still complete without AI.
+    """
+    limiter: InMemoryRateLimiter = current_app.extensions["rate_limiter"]
+    config = current_app.config
+    for key, limit, window in (
+        ("ai:all-clients:day", config["AI_MAX_CALLS_PER_DAY"], 86_400.0),
+        ("ai:all-clients:minute", config["AI_MAX_CALLS_PER_MINUTE"], 60.0),
+    ):
+        if not limiter.allow(key, limit, window_seconds=window):
+            current_app.logger.warning("ai_budget_exhausted", extra={
+                "request_id": getattr(g, "request_id", None),
+                "reason": key.rsplit(":", 1)[-1],
+            })
+            return False
+    return True
+
+
 def init_request_security(app: Flask) -> None:
     """Register request limits, correlation IDs, safe headers, and logging."""
     app.extensions["rate_limiter"] = InMemoryRateLimiter()
@@ -77,9 +104,9 @@ def init_request_security(app: Flask) -> None:
         if content_length is not None and content_length > current_app.config["MAX_CONTENT_LENGTH"]:
             raise RequestEntityTooLarge()
 
-        if request.method == "POST" and request.endpoint == "analyze.analyze_message_route":
+        if request.method == "POST" and request.endpoint in ANALYSIS_ENDPOINTS:
             limiter: InMemoryRateLimiter = current_app.extensions["rate_limiter"]
-            limiter.check(request.remote_addr or "unknown", current_app.config["RATE_LIMIT"])
+            limiter.check(f"analysis:{request.remote_addr or 'unknown'}", current_app.config["RATE_LIMIT"])
 
     @app.after_request
     def add_security_headers_and_log(response: Response) -> Response:

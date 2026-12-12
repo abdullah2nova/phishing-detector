@@ -7,8 +7,9 @@ from flask import Blueprint, current_app, jsonify, request
 from app.auth.access import analysis_owner_id
 from app.auth.permissions import Permission
 from app.auth.policy import require_permission
+from app.security import ai_budget_allows
 from app.services.history_service import save_to_history
-from app.services.threat_classifier import classify_message
+from app.services.threat_classifier import ai_is_configured, classify_message
 from app.utils.validators import require_json_object, require_string_field
 
 analyze_bp = Blueprint("analyze", __name__)
@@ -27,7 +28,13 @@ def analyze_message_route():
         max_length=current_app.config["MAX_MESSAGE_LENGTH"],
     )
 
-    result = classify_message(message, request_timeout=current_app.config["REQUEST_TIMEOUT"])
+    result = classify_message(
+        message,
+        request_timeout=current_app.config["REQUEST_TIMEOUT"],
+        # Spend the shared AI budget only when the AI layer would really be called.
+        ai_allowed=not ai_is_configured() or ai_budget_allows(),
+        ai_max_input_chars=current_app.config["AI_MAX_INPUT_CHARS"],
+    )
     save_to_history(result, owner_id=analysis_owner_id())
 
     return jsonify(result.to_dict()), 200

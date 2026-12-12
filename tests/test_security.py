@@ -19,6 +19,10 @@ class SecurityTestConfig(TestingConfig):
     MAX_HISTORY_ITEMS = 1
 
 
+class UnlimitedSecurityTestConfig(SecurityTestConfig):
+    RATE_LIMIT = 0
+
+
 class PrivateHistoryTestConfig(TestingConfig):
     STORE_ANALYSIS_HISTORY = False
     ENABLE_HISTORY_ENDPOINTS = False
@@ -96,8 +100,21 @@ class TestRequestHardening(unittest.TestCase):
         blocked = self.client.post("/api/analyze", json={"message": "routine message"})
         self.assertEqual(blocked.status_code, 429)
         self.assertEqual(blocked.get_json()["error"]["code"], "RATE_LIMITED")
+        self.assertEqual(self.client.get("/health").status_code, 200)
+
+    def test_url_checks_share_the_analysis_rate_limit(self) -> None:
+        # Both endpoints run the analysis engine: switching between them must not double the budget.
+        self.assertEqual(self.client.post("/api/url-check", json={"url": "https://example.com"}).status_code, 200)
+        self.assertEqual(self.client.post("/api/analyze", json={"message": "routine message"}).status_code, 200)
+        for blocked in (
+            self.client.post("/api/url-check", json={"url": "https://example.com"}),
+            self.client.post("/api/analyze", json={"message": "routine message"}),
+        ):
+            self.assertEqual(blocked.status_code, 429)
+            self.assertEqual(blocked.get_json()["error"]["code"], "RATE_LIMITED")
 
     def test_url_validation_rejects_dangerous_schemes_and_malformed_urls(self) -> None:
+        client = create_app(UnlimitedSecurityTestConfig).test_client()
         invalid_urls = (
             "javascript:alert(1)",
             "data:text/plain,hello",
@@ -110,7 +127,7 @@ class TestRequestHardening(unittest.TestCase):
             "https://example.com/has space",
         )
         for url in invalid_urls:
-            response = self.client.post("/api/url-check", json={"url": url})
+            response = client.post("/api/url-check", json={"url": url})
             self.assertEqual(response.status_code, 400, url)
 
     def test_url_validation_preserves_supported_bare_domain_behavior(self) -> None:
@@ -124,6 +141,128 @@ class TestRequestHardening(unittest.TestCase):
         response = self.client.get("/api/history")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["count"], 1)
+
+
+class AiBudgetTestConfig(TestingConfig):
+    AI_MAX_CALLS_PER_MINUTE = 2
+    AI_MAX_CALLS_PER_DAY = 3
+    AI_MAX_INPUT_CHARS = 50
+
+
+class RecordingAnthropic:
+    """Stands in for the anthropic module: records every call, never touches the network."""
+
+    calls: list[dict] = []
+
+    class Anthropic:
+        def __init__(self, timeout: float | None = None) -> None:
+            self.messages = self
+
+        def create(self, **kwargs):
+            RecordingAnthropic.calls.append(kwargs)
+
+            class Block:
+                type = "text"
+                text = '{"score": 10, "confidence": "low", "summary": "ok", "red_flags": []}'
+
+            class Response:
+                content = [Block()]
+
+            return Response()
+
+
+class TestAiCostControls(unittest.TestCase):
+    """The AI provider is billed per call on one shared account: per-client limits alone don't cap the bill."""
+
+    def setUp(self) -> None:
+        from unittest.mock import patch
+
+        from app.services import threat_classifier
+
+        RecordingAnthropic.calls = []
+        patches = (
+            patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test-key-not-real"}),
+            patch.object(threat_classifier, "anthropic", RecordingAnthropic),
+        )
+        for active in patches:
+            active.start()
+            self.addCleanup(active.stop)
+        self.client = create_app(AiBudgetTestConfig).test_client()
+
+    def _ai(self, message: str = "routine message") -> dict:
+        response = self.client.post("/api/analyze", json={"message": message})
+        self.assertEqual(response.status_code, 200)
+        return response.get_json()["ai"]
+
+    def test_the_per_minute_budget_covers_all_clients_and_analysis_still_completes(self) -> None:
+        self.assertIsNone(self._ai()["error"])
+        self.assertIsNone(self._ai()["error"])
+        # Third call this minute, from any client: skipped, but the analysis itself succeeds.
+        response = self.client.post("/api/analyze", json={"message": "routine message"},
+                                    environ_base={"REMOTE_ADDR": "198.51.100.7"})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("usage limit", response.get_json()["ai"]["error"])
+        self.assertIn("overall_score", response.get_json())
+        self.assertEqual(len(RecordingAnthropic.calls), 2)
+
+    def test_the_daily_budget_is_enforced_too(self) -> None:
+        limiter = self.client.application.extensions["rate_limiter"]
+        for _ in range(3):  # the day's allowance, spent earlier
+            limiter.allow("ai:all-clients:day", 3, window_seconds=86_400)
+        self.assertIn("usage limit", self._ai()["error"])
+        self.assertEqual(RecordingAnthropic.calls, [])
+
+    def test_only_the_first_characters_are_sent(self) -> None:
+        self._ai("x" * 5_000)
+        sent = RecordingAnthropic.calls[0]["messages"][0]["content"]
+        self.assertNotIn("x" * 51, sent)
+        self.assertIn("x" * 50, sent)
+
+    def test_no_budget_is_spent_when_ai_is_not_configured(self) -> None:
+        from unittest.mock import patch
+
+        with patch.dict("os.environ", {"ANTHROPIC_API_KEY": ""}):
+            for _ in range(5):
+                self.assertIsNone(self.client.post("/api/analyze", json={"message": "m"}).get_json()["ai"])
+        self.assertIsNone(self._ai()["error"])  # the budget is still whole
+
+
+class TestAnalysisNeverTouchesTheNetwork(unittest.TestCase):
+    """SSRF, DNS rebinding and redirect tricks need the server to fetch something.
+
+    The analysis engine never resolves or fetches a submitted URL; this pins
+    that down. Any DNS lookup or socket made while analyzing fails the test.
+    """
+
+    def test_url_check_and_message_analysis_make_no_network_calls(self) -> None:
+        import os
+        import socket
+        from unittest.mock import patch
+
+        def refuse(*args, **kwargs):
+            raise AssertionError("the analysis engine attempted network access")
+
+        targets = (
+            "http://169.254.169.254/latest/meta-data/",  # cloud metadata
+            "http://127.0.0.1:5432/",
+            "http://[::1]/admin",
+            "http://localhost/",
+            "http://10.0.0.1/internal",
+            "https://xn--pypal-4ve.com/login",
+            "http://2130706433/",  # 127.0.0.1 as an integer
+        )
+        client = create_app(UnlimitedSecurityTestConfig).test_client()
+        with patch.dict(os.environ, {"ANTHROPIC_API_KEY": ""}), \
+                patch.object(socket, "getaddrinfo", refuse), \
+                patch.object(socket, "gethostbyname", refuse), \
+                patch.object(socket, "create_connection", refuse), \
+                patch.object(socket.socket, "connect", refuse):
+            for target in targets:
+                with self.subTest(target=target):
+                    response = client.post("/api/url-check", json={"url": target})
+                    self.assertIn(response.status_code, (200, 400))
+                    message = client.post("/api/analyze", json={"message": f"Please log in at {target} now"})
+                    self.assertEqual(message.status_code, 200)
 
 
 class TestProductionHistoryDefault(unittest.TestCase):

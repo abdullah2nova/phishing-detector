@@ -305,6 +305,12 @@ class BaseConfig:
     MAX_URL_LENGTH = _get_int("MAX_URL_LENGTH", 8_192, minimum=1)
     REQUEST_TIMEOUT = _get_float("REQUEST_TIMEOUT", 10.0, minimum=0.1)
     RATE_LIMIT = _get_int("RATE_LIMIT", 60, minimum=0)
+    # Optional AI layer (ANTHROPIC_API_KEY): one shared, billed account for all
+    # clients, so these cap every client together, per process (0 = no cap).
+    # Only the first AI_MAX_INPUT_CHARS characters of a message are sent.
+    AI_MAX_CALLS_PER_MINUTE = _get_int("AI_MAX_CALLS_PER_MINUTE", 30, minimum=0)
+    AI_MAX_CALLS_PER_DAY = _get_int("AI_MAX_CALLS_PER_DAY", 1_000, minimum=0)
+    AI_MAX_INPUT_CHARS = _get_int("AI_MAX_INPUT_CHARS", 20_000, minimum=1)
     CORS_ORIGINS = _get_origins()
     HSTS_ENABLED = _get_bool("HSTS_ENABLED", False)
 
@@ -487,6 +493,9 @@ class TestingConfig(BaseConfig):
     ENVIRONMENT = "testing"
     TESTING = True
     RATE_LIMIT = 0
+    AI_MAX_CALLS_PER_MINUTE = 30
+    AI_MAX_CALLS_PER_DAY = 1_000
+    AI_MAX_INPUT_CHARS = 20_000
     STORE_ANALYSIS_HISTORY = True
     ENABLE_HISTORY_ENDPOINTS = True
     DATABASE_URL = None

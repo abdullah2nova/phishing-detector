@@ -68,6 +68,8 @@ PostgreSQL, plus an outbound SMTP relay.
 | **Broken access control** | Mandatory per-endpoint policy, deny by default, URL-map coverage test, permissions re-read on every request | `test_auth_unit.py` policy tests |
 | **Reset abuse and replay** | 256-bit single-use tokens, digest-only storage, 30-minute expiry, row lock on use, one live link per purpose, all sessions revoked after reset, tokens in URL fragments, per-address mail cap | Single-use, expiry, retired-link and email-cap tests |
 | **CPU exhaustion through crafted input** | Bare-domain extraction is a single linear scan (the former regex was quadratic: ~12 s for a 10 000-character `a.a.a…`). Typosquatting skips the edit distance when lengths differ by more than 2. At most 100 URLs per message are scored and stored. Measured after the fix on a laptop: under 1 s for the worst inputs tried at the 100 000-character limit | `test_url_analyzer.py::TestAdversarialInputCost` (fails on the old code), differential test against the old regex (650 000 random inputs, no difference) |
+| **Analysis abuse and AI cost** | `/api/analyze` and `/api/url-check` share one per-client budget (`RATE_LIMIT`, 60/min by default outside development). The optional AI layer bills one shared account, so it also has an all-clients budget per process (`AI_MAX_CALLS_PER_MINUTE` 30, `AI_MAX_CALLS_PER_DAY` 1000) and sends at most `AI_MAX_INPUT_CHARS` (20 000) characters. When the budget is spent the analysis still completes, with `ai.error` saying the AI layer was skipped. Budgets are per process and in memory (R1): also set a spend limit at the AI provider | `test_security.py::TestAiCostControls`, `test_url_checks_share_the_analysis_rate_limit` |
+| **SSRF, DNS rebinding, redirects** | Not applicable by design: submitted URLs are parsed and scored offline. The server never resolves, fetches or follows them, so internal addresses and cloud metadata endpoints are never contacted. The only outbound connections are the optional AI provider (it receives message text; see the checklist in § 7) and SMTP | `test_security.py::TestAnalysisNeverTouchesTheNetwork` (any DNS lookup or socket connect during analysis fails the test) |
 | **CORS misconfiguration** | Explicit allow-list (`CORS_ORIGINS`, empty by default). Credentials are never allowed cross-origin, so no other origin can make authenticated reads | `test_security.py` |
 | **Information leakage** | Uniform error envelope with no stack traces, SQL, hashes, session ids or tokens. `Cache-Control: no-store` on every `/api/` response. Allow-listed log fields. DB driver errors logged without parameters | Log-redaction tests |
 | **Race conditions** | Unique email constraint. Atomic lockout `UPDATE`. `FOR UPDATE` on reset tokens and admin rows. Atomic verify `UPDATE … RETURNING`. Owner check inside the revoke `UPDATE` | `test_concurrency.py`: multi-threaded tests on real PostgreSQL for single-use reset links, lockout counting, administrators demoting or suspending each other, concurrent role changes, session revocation and duplicate registration. Each lock was removed once as a mutation check, and the matching test failed |
@@ -184,7 +186,12 @@ listed in the README.
       such as:
       `Content-Security-Policy: default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'`,
       plus `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
-- [ ] Proxy-level rate limits on `/api/auth/` (R1).
+- [ ] Proxy-level rate limits on `/api/auth/`, `/api/analyze` and
+      `/api/url-check` (R1). The production compose's nginx has a baseline.
+- [ ] AI layer: leave `ANTHROPIC_API_KEY` unset unless sending message text
+      to the provider is acceptable for your users (say so in your privacy
+      notice). If set, keep the `AI_MAX_*` budgets and set a monthly spend
+      limit in the provider's console.
 - [ ] Email via an authenticated SMTP relay with SPF, DKIM and DMARC, or
       leave it off and use `flask users reset-link`.
 - [ ] `AUTH_COOKIE_SAMESITE=strict` if nobody follows links into the console
