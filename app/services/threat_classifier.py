@@ -35,7 +35,12 @@ import time
 from typing import Optional
 
 from app.models.analysis_result import AIFinding, AnalysisResult, UrlFinding, new_id, now_iso
-from app.services.phishing_analyzer import analyze_behavior_patterns, analyze_message, build_recommendations
+from app.services.phishing_analyzer import (
+    RECOMMENDATIONS,
+    analyze_behavior_patterns,
+    analyze_message,
+    recommendation_codes,
+)
 from app.services.url_analyzer import extract_urls
 from app.services.url_intelligence import UrlAnalysisEngine
 from app.utils.scoring import risk_level
@@ -368,7 +373,7 @@ def classify_message(message: str, request_timeout: float | None = None, *, ai_a
 
     overall_score = min(100, max(keyword_score, url_score, pattern_score, ai_score))
 
-    recommendations = build_recommendations(
+    codes = recommendation_codes(
         keyword_matches,
         [finding.to_dict() for finding in url_findings],
         pattern_analysis,
@@ -387,5 +392,8 @@ def classify_message(message: str, request_timeout: float | None = None, *, ai_a
         pattern_signals=pattern_analysis["signals"],
         pattern_explanation=str(pattern_analysis["explanation"]),
         ai_finding=ai_finding,
-        recommendations=recommendations,
+        recommendations=[RECOMMENDATIONS[code] for code in codes],
+        language=str(pattern_analysis["language"]),
+        pattern_categories=list(pattern_analysis["categories"]),  # type: ignore[call-overload]
+        recommendation_codes=codes,
     )

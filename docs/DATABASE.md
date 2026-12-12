@@ -85,7 +85,7 @@ erDiagram
         text summary "rule-based explanation"
         varchar ai_status "messages: not_configured, completed, failed"
         smallint ai_score "0-100 when AI completed"
-        varchar engine_version "e.g. message-rules-v2"
+        varchar engine_version "e.g. message-rules-v3"
         int processing_time_ms "request time until saved"
         jsonb result "full immutable API response"
     }

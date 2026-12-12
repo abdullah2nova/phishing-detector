@@ -664,7 +664,7 @@ Recommendations:
 ⚠️ **This is a heuristic screening tool, not a guarantee.**
 
 - **Keyword-based**: Cannot understand nuance or context. Legitimate marketing emails may trigger false positives.
-- **English-focused**: Keywords and patterns optimized for English; performance degrades for other languages.
+- **English and Arabic lexicons only**: The message rules cover English, Modern Standard Arabic, Gulf dialect and common Arabizi spellings with hand-written lexicons. Other dialects and languages are analysed only through those terms, and Arabic morphology is approximated (attached prefixes and suffixes, ta-marbuta forms), not fully parsed.
 - **No ML training**: Uses hand-crafted rules, not statistical models. Will miss novel attack techniques.
 - **Limited TLD knowledge**: Bare domain detection recognizes ~40 common TLDs, not the complete public suffix list (use `tldextract` in production).
 - **Simple domain extraction**: Last-two-labels heuristic; doesn't handle multi-part suffixes like `.co.uk`.
