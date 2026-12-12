@@ -142,7 +142,10 @@ server is authenticated:
 - The same check applies to `MIGRATION_DATABASE_URL`.
 - Migrations used to ignore `DB_SSLMODE` and connect with libpq's default.
   They now apply it, both through `flask db upgrade` and through plain
-  `alembic` with `DB_SSLMODE` in the environment.
+  `alembic` with `DB_SSLMODE` in the environment. With `APP_ENV=production`,
+  plain `alembic` follows the production rule too: an unset `DB_SSLMODE`
+  means `require`, and a URL or setting that allows plaintext is refused
+  before any connection is attempted.
 
 **Certificates.** For `verify-full`:
 - give libpq the CA that signed the server certificate, with

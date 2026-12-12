@@ -11,8 +11,10 @@ The URL is never logged or written to alembic.ini.
 
 TLS: ``config.attributes["sslmode"]`` (DB_SSLMODE, passed by `flask db ...`),
 else the DB_SSLMODE environment variable, applies unless the URL names its own
-sslmode -- the same rule as the application's engine. Without either, libpq's
-default ("prefer") applies, which production configuration refuses.
+sslmode -- the same rule as the application's engine. With APP_ENV=production
+an unset DB_SSLMODE means "require" and a connection that could fall back to
+clear text is refused, also for plain `alembic` (config.migration_sslmode).
+Elsewhere, without either setting, libpq's default ("prefer") applies.
 """
 
 from __future__ import annotations
@@ -57,16 +59,19 @@ def _database_url() -> str:
 
 
 def _connect_args(url: str) -> dict:
-    from config import SSL_MODES, _url_parameter
+    from config import _get_flag, _url_parameter, migration_sslmode
 
     args = {
         "connect_timeout": 10,
         "application_name": "phishguard-migrations",
         "options": f"-c lock_timeout={MIGRATION_LOCK_TIMEOUT_MS}",
     }
-    sslmode = alembic_cfg.attributes.get("sslmode") or os.environ.get("DB_SSLMODE", "").strip().lower() or None
-    if sslmode is not None and sslmode not in SSL_MODES:
-        raise RuntimeError(f"DB_SSLMODE must be one of: {', '.join(SSL_MODES)}.")
+    sslmode = migration_sslmode(
+        url,
+        alembic_cfg.attributes.get("sslmode") or os.environ.get("DB_SSLMODE"),
+        environment=os.environ.get("APP_ENV", "development"),
+        terminated_locally=_get_flag("DB_TLS_TERMINATED_LOCALLY", False),
+    )
     # An explicit sslmode in the URL (e.g. verify-full) is never weakened.
     if sslmode and _url_parameter(url, "sslmode") is None:
         args["sslmode"] = sslmode

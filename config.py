@@ -192,6 +192,49 @@ def database_host_is_local(database_url: str) -> bool:
     )
 
 
+def require_encrypted_transport(database_url: str, configured: str | None, *, setting: str,
+                                terminated_locally: bool = False) -> None:
+    """The production rule: refuse a connection that could fall back to clear text.
+
+    Shared by ProductionConfig (application start, `flask db ...`) and by
+    migrations/env.py, so plain `alembic` cannot skip it. Errors name the
+    setting and sslmode, never the URL.
+    """
+    mode = effective_sslmode(database_url, configured)
+    if mode not in PLAINTEXT_CAPABLE_SSL_MODES:
+        return
+    if terminated_locally:
+        if database_host_is_local(database_url):
+            return
+        raise RuntimeError(
+            f"DB_TLS_TERMINATED_LOCALLY applies only to a loopback or Unix-socket host, "
+            f"but {setting} names a remote host (sslmode={mode})."
+        )
+    raise RuntimeError(
+        f"{setting} would allow an unencrypted database connection (sslmode={mode}). Production "
+        "requires sslmode=require or stricter; verify-full is recommended (docs/ENCRYPTION.md)."
+    )
+
+
+def migration_sslmode(database_url: str, configured: str | None, *, environment: str,
+                      terminated_locally: bool = False) -> str | None:
+    """The sslmode migrations/env.py passes to libpq (None: leave it to the URL or libpq).
+
+    ``configured`` is DB_SSLMODE (from `flask db ...` or the environment). In
+    production an unset value means "require", exactly like ProductionConfig,
+    and the production transport rule applies -- also for plain `alembic`,
+    which never builds the application configuration.
+    """
+    mode = (configured or "").strip().lower() or None
+    if mode is not None and mode not in SSL_MODES:
+        raise RuntimeError(f"DB_SSLMODE must be one of: {', '.join(SSL_MODES)}.")
+    if environment.strip().lower() == "production":
+        mode = mode or "require"
+        require_encrypted_transport(database_url, mode, setting="The migration database URL",
+                                    terminated_locally=terminated_locally)
+    return mode
+
+
 def database_transport(database_url: str, configured: str | None, *, terminated_locally: bool = False) -> str:
     """Classify a database connection's transport protection for logs and `flask db status`.
 
@@ -536,22 +579,9 @@ class ProductionConfig(BaseConfig):
         """
         for setting in ("DATABASE_URL", "MIGRATION_DATABASE_URL"):
             url = getattr(cls, setting, None)
-            if not url:
-                continue
-            mode = effective_sslmode(url, cls.DB_SSLMODE)
-            if mode not in PLAINTEXT_CAPABLE_SSL_MODES:
-                continue
-            if cls.DB_TLS_TERMINATED_LOCALLY:
-                if database_host_is_local(url):
-                    continue
-                raise RuntimeError(
-                    f"DB_TLS_TERMINATED_LOCALLY applies only to a loopback or Unix-socket host, "
-                    f"but {setting} names a remote host (sslmode={mode})."
-                )
-            raise RuntimeError(
-                f"{setting} would allow an unencrypted database connection (sslmode={mode}). Production "
-                "requires sslmode=require or stricter; verify-full is recommended (docs/ENCRYPTION.md)."
-            )
+            if url:
+                require_encrypted_transport(url, cls.DB_SSLMODE, setting=setting,
+                                            terminated_locally=cls.DB_TLS_TERMINATED_LOCALLY)
 
     @classmethod
     def _validate_production_identity(cls) -> None:

@@ -589,7 +589,7 @@ npm run build
   - mutation-checked: ten deliberate weakenings of the signature check, the bindings, the grants, the session and status re-checks and the capability checks each made the suite fail
 - ✅ Frontend: API client error and timeout handling, inert rendering of untrusted content, page flows against mocked API responses, sign-in flows and route guards, session cookie and CSRF header handling, account and administration pages
 
-Current: **442 backend tests**: 205 run everywhere, plus 237 PostgreSQL integration tests (history, accounts, authorization, data isolation, concurrency, migrations, row-level security, identity trust) that are skipped unless `TEST_DATABASE_URL` is set. The 45 row-level security tests and 31 of the 38 identity trust tests also need `TEST_RUNTIME_DATABASE_URL`. There are also **107 frontend tests** (`npm test`). All pass.
+Current: **444 backend tests**: 207 run everywhere, plus 237 PostgreSQL integration tests (history, accounts, authorization, data isolation, concurrency, migrations, row-level security, identity trust) that are skipped unless `TEST_DATABASE_URL` is set. The 45 row-level security tests and 31 of the 38 identity trust tests also need `TEST_RUNTIME_DATABASE_URL`. There are also **107 frontend tests** (`npm test`). All pass.
 
 ## Example Results
 

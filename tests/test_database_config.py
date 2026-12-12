@@ -269,6 +269,50 @@ class TestProductionTransportAndKeys(unittest.TestCase):
         self.assertEqual(result.exit_code, 0, result.output)
         self.assertEqual(captured.get("sslmode"), "verify-full")
 
+    def test_migration_sslmode_follows_the_production_rule(self) -> None:
+        from config import migration_sslmode
+
+        remote = "postgresql+psycopg://u:p@db.internal/app"
+        # Outside production: DB_SSLMODE passes through, unset leaves libpq's default.
+        self.assertIsNone(migration_sslmode(remote, None, environment="development"))
+        self.assertEqual(migration_sslmode(remote, " Verify-Full ", environment="development"), "verify-full")
+        with self.assertRaises(RuntimeError):
+            migration_sslmode(remote, "bogus", environment="development")
+        # Production: unset means "require", like ProductionConfig.DB_SSLMODE.
+        self.assertEqual(migration_sslmode(remote, None, environment="production"), "require")
+        self.assertEqual(migration_sslmode(remote, "", environment=" Production "), "require")
+        # env.py passes this only when the URL has no sslmode of its own, so verify-full is kept.
+        self.assertEqual(migration_sslmode(remote + "?sslmode=verify-full", None, environment="production"), "require")
+        with self._libpq_env({}):
+            self.assertEqual(migration_sslmode("postgresql+psycopg://u:p@127.0.0.1/app", "disable",
+                                               environment="production", terminated_locally=True), "disable")
+            refused = {
+                "DB_SSLMODE=prefer": (remote, "prefer", False),
+                "URL weakens it": (remote + "?sslmode=disable", "verify-full", False),
+                "local-proxy flag with a remote host": (remote, "disable", True),
+            }
+            for name, (url, configured, local_proxy) in refused.items():
+                with self.subTest(case=name), self.assertRaises(RuntimeError) as ctx:
+                    migration_sslmode(url, configured, environment="production", terminated_locally=local_proxy)
+                self.assertNotIn("u:p@", str(ctx.exception))
+
+    def test_plain_alembic_refuses_plaintext_in_production(self) -> None:
+        # `alembic upgrade head` never builds the application configuration: env.py
+        # must apply the production rule itself, before any connection is attempted.
+        import subprocess
+        import sys
+
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        env = {key: value for key, value in os.environ.items()
+               if not key.startswith(("PG", "DB_", "DATABASE_URL", "MIGRATION_DATABASE_URL", "TEST_"))}
+        env.update(APP_ENV="production", DB_TLS_TERMINATED_LOCALLY="false",
+                   MIGRATION_DATABASE_URL="postgresql://u:p@db.invalid:1/app?sslmode=disable")
+        result = subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], cwd=root, env=env,
+                                capture_output=True, text=True, timeout=120)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("would allow an unencrypted database connection", result.stderr)
+        self.assertNotIn("u:p@", result.stderr + result.stdout)
+
 
 class TestConnectionSettings(unittest.TestCase):
     def _database(self, url: str, **kwargs) -> Database:
