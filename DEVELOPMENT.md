@@ -442,24 +442,21 @@ python run.py
 
 ### Production
 
+Production uses the images, never `run.py` or `flask run`:
+
 ```bash
-export APP_ENV=production SECRET_KEY=... DATABASE_URL=postgresql://phishguard_app:...@db:5432/phishguard
-flask --app wsgi db upgrade        # one-off job, with MIGRATION_DATABASE_URL (owner role)
-gunicorn -w 4 -b 0.0.0.0:5000 wsgi:app
+docker build -t phishguard-api .                 # Gunicorn with gunicorn.conf.py, uid 10001
+docker build -t phishguard-web ./frontend        # nginx: console + /api proxy on one origin
 ```
 
-Each worker process has its own pool: keep `4 × (DB_POOL_SIZE + DB_MAX_OVERFLOW)` below the server's connection limit. Use `/health` for liveness and `/health/ready` for readiness.
-
-### Docker
-
-```dockerfile
-FROM python:3.11-slim
-WORKDIR /app
-COPY requirements.txt .
-RUN pip install -r requirements.txt
-COPY . .
-CMD ["gunicorn", "-w", "4", "-b", "0.0.0.0:5000", "run:app"]
-```
+`docker-compose.prod.yml` runs both with a TLS-only PostgreSQL and
+`APP_ENV=production`; the full procedure (first deployment, migrations as a
+one-off owner job, releases, sizing) is in
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), and every setting in
+[docs/ENVIRONMENT.md](docs/ENVIRONMENT.md). Each Gunicorn worker has its own
+database pool: keep `WEB_CONCURRENCY × (DB_POOL_SIZE + DB_MAX_OVERFLOW)` per
+instance below the server's connection limit. Use `/health` for liveness and
+`/health/ready` for readiness.
 
 ## Documentation Standards
 

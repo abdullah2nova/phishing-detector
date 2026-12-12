@@ -115,7 +115,7 @@ Each score is accompanied by specific reasons, not just a number.
 ## Project Structure
 
 ```
-phishguard_api/
+phishing-detector/
 ├── app/                          # Application package
 │   ├── __init__.py               # Flask app factory, error handlers
 │   ├── routes/                   # HTTP layer (request/response only)
@@ -210,6 +210,13 @@ phishguard_api/
 ├── requirements.txt              # Runtime dependencies (pinned)
 ├── requirements-dev.txt          # Runtime + test tools
 ├── requirements*.lock            # Hash-locked install sets used by Docker and CI
+├── Dockerfile                    # API image: Gunicorn, non-root, hash-locked wheels
+├── frontend/Dockerfile           # Console image: Vite build served by unprivileged nginx (+ /api proxy)
+├── docker-compose.yml            # Development: PostgreSQL only (+ optional pgAdmin)
+├── docker-compose.prod.yml       # Production-like local stack (TLS-only PostgreSQL, API, console)
+├── docker/                       # PostgreSQL bootstrap and pg_hba, local test certificates script
+├── .github/                      # CI workflow, smoke test, Dependabot
+├── docs/                         # Architecture, deployment, environment, database, security
 ├── .gitignore                    # VCS exclusions
 └── README.md                     # This file
 ```
@@ -223,12 +230,12 @@ phishguard_api/
 
 ## Installation
 
-**Requirements:** Python 3.11+ (SQLAlchemy 2.1). PostgreSQL 14+ is optional (persistent history).
+**Requirements:** Python 3.11+ (SQLAlchemy 2.1); CI and the Docker image use Python 3.14, for which the lock files are generated. PostgreSQL 14+ is optional (persistent history). Node.js 24 for the console.
 
 ```bash
 # Clone repository
-git clone https://github.com/yourusername/phishguard_api.git
-cd phishguard_api
+git clone https://github.com/abdullah2nova/phishing-detector.git
+cd phishing-detector
 
 # Create virtual environment
 python -m venv .venv
@@ -520,6 +527,26 @@ python run.py
 
 When configured, the `ai` field in responses will contain Claude's analysis instead of `null`.
 
+## Deployment
+
+Production runs two images behind an HTTPS edge: the API (`Dockerfile`,
+Gunicorn as an unprivileged user) and the console (`frontend/Dockerfile`,
+nginx serving the build and proxying `/api` on the same origin), with a
+managed PostgreSQL. `docker-compose.prod.yml` runs the same images locally
+with every production check on. Phishing Guard has not been deployed
+publicly yet; see the open items before a launch.
+
+| Document | Contents |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | components, request path, trust boundaries, scaling limits |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | topologies, first deployment, releases, the production-like stack, launch checklist |
+| [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) | every setting, defaults, what production refuses |
+| [docs/DATABASE_OPERATIONS.md](docs/DATABASE_OPERATIONS.md) | new database, migrations, backups, rotation, disaster recovery |
+| [docs/HOSTING.md](docs/HOSTING.md) | hosting options and monthly cost estimates (USD and SAR) |
+| [docs/SECURITY.md](docs/SECURITY.md) | threat model, controls, residual risks |
+
+**Continuous integration** ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on every push and pull request: the backend suite against PostgreSQL 17 (no skips allowed), migration checks, `pip-audit`, the frontend tests, type check, lint, build and `npm audit`, a gitleaks scan of the full history, hadolint, both image builds, and a smoke test of the production-like stack. It deploys nothing and needs no repository secrets.
+
 ## Testing
 
 Run the full test suite:
@@ -593,7 +620,7 @@ npm run build
   - mutation-checked: ten deliberate weakenings of the signature check, the bindings, the grants, the session and status re-checks and the capability checks each made the suite fail
 - ✅ Frontend: API client error and timeout handling, inert rendering of untrusted content, page flows against mocked API responses, sign-in flows and route guards, session cookie and CSRF header handling, account and administration pages
 
-Current: **444 backend tests**: 207 run everywhere, plus 237 PostgreSQL integration tests (history, accounts, authorization, data isolation, concurrency, migrations, row-level security, identity trust) that are skipped unless `TEST_DATABASE_URL` is set. The 45 row-level security tests and 31 of the 38 identity trust tests also need `TEST_RUNTIME_DATABASE_URL`. There are also **107 frontend tests** (`npm test`). All pass.
+Current: **472 backend tests**: 234 run everywhere, plus 238 PostgreSQL integration tests (history, accounts, authorization, data isolation, concurrency, migrations, row-level security, identity trust) that are skipped unless `TEST_DATABASE_URL` is set. The 45 row-level security tests and 31 of the 38 identity trust tests also need `TEST_RUNTIME_DATABASE_URL`. There are also **107 frontend tests** (`npm test`). All pass locally and in CI, where the PostgreSQL tests are required to run.
 
 ## Example Results
 
@@ -693,7 +720,9 @@ Recommendations:
 - ✅ Database URLs, credentials, SQL and driver errors never appear in API responses; logs carry only `host:port/db` and error types, never parameters
 - ✅ Analysis never dereferences submitted URLs (no DNS/HTTP/redirects), so there is no SSRF path
 - ⚠️ History keeps **full message text** (in process memory, or in PostgreSQL when configured) when `STORE_ANALYSIS_HISTORY` is on (the development default). With sign-in enabled, each user sees only their own analyses. Without sign-in, history is unauthenticated: production refuses `ENABLE_HISTORY_ENDPOINTS` in that mode, and on any other shared deployment it should stay `false`. Database backups contain the same personal data.
-- ⚠️ The rate limiters are per-process and key on the client address. Behind a reverse proxy, set `TRUSTED_PROXY_COUNT` to the number of proxies so the real client address is used; with several processes, each one counts separately.
+- ✅ Containers run as unprivileged users on read-only root filesystems with all capabilities dropped; images are pinned by digest and dependencies by hash. The production-like database accepts TLS connections only and the API verifies its certificate (`verify-full`)
+- ✅ CI scans the full Git history for secrets and audits Python and npm dependencies on every push
+- ⚠️ The rate limiters and the AI budget are per-process and key on the client address. Behind a reverse proxy, set `TRUSTED_PROXY_COUNT` to the number of proxies so the real client address is used; with several processes or instances, each one counts separately. The bundled nginx adds a per-IP baseline in front of the API.
 
 ## Contributing
 

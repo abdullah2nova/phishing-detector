@@ -72,7 +72,8 @@ PostgreSQL, plus an outbound SMTP relay.
 | **SSRF, DNS rebinding, redirects** | Not applicable by design: submitted URLs are parsed and scored offline. The server never resolves, fetches or follows them, so internal addresses and cloud metadata endpoints are never contacted. The only outbound connections are the optional AI provider (it receives message text; see the checklist in § 7) and SMTP | `test_security.py::TestAnalysisNeverTouchesTheNetwork` (any DNS lookup or socket connect during analysis fails the test) |
 | **CORS misconfiguration** | Explicit allow-list (`CORS_ORIGINS`, empty by default). Credentials are never allowed cross-origin, so no other origin can make authenticated reads | `test_security.py` |
 | **Information leakage** | Uniform error envelope with no stack traces, SQL, hashes, session ids or tokens. `Cache-Control: no-store` on every `/api/` response. Allow-listed log fields. DB driver errors logged without parameters | Log-redaction tests |
-| **Race conditions** | Unique email constraint. Atomic lockout `UPDATE`. `FOR UPDATE` on reset tokens and admin rows. Atomic verify `UPDATE … RETURNING`. Owner check inside the revoke `UPDATE` | `test_concurrency.py`: multi-threaded tests on real PostgreSQL for single-use reset links, lockout counting, administrators demoting or suspending each other, concurrent role changes, session revocation and duplicate registration. Each lock was removed once as a mutation check, and the matching test failed |
+| **Race conditions** | Unique email constraint. Atomic lockout `UPDATE`. `FOR UPDATE` on reset tokens and admin rows. Atomic verify `UPDATE … RETURNING`. Owner check inside the revoke `UPDATE`. Two administrators demoting or suspending each other can form a lock cycle; PostgreSQL aborts one (`deadlock_detected`) and the application re-runs it (at most 3 attempts), so the loser gets 409/403 instead of a 503 | `test_concurrency.py`: multi-threaded tests on real PostgreSQL for single-use reset links, lockout counting, administrators demoting or suspending each other, concurrent role changes, session revocation and duplicate registration. Each lock was removed once as a mutation check, and the matching test failed. A deterministic deadlock test (a blocker connection forces the cycle and checks `pg_stat_database.deadlocks`) failed with `[200, 503]` without the retry |
+| **Container and supply chain** | API and console images run as unprivileged users (uid 10001 / nginx 101), code owned by root, read-only root filesystems, all capabilities dropped, `no-new-privileges`. Base images pinned by digest; Python wheels installed with `--require-hashes` from lock files; `npm ci` from the lockfile. CI actions pinned to commit SHAs with a read-only token; Dependabot proposes updates as reviewed pull requests | CI: hadolint, image builds, smoke test (`id -u`, write attempt on `/app`), `pip-audit`, `npm audit`, gitleaks over the full history |
 | **Insider misuse** | Admin reads of other users' history are audited, and the database grants them only in a transaction that asks explicitly, while the account is an active admin. Analysts get counts only, even in the database. Retention purges are audited (`history.purged`). The audit log is append-only for the runtime role | Audit tests, privilege tests, `test_row_level_security.py` |
 | **Stolen database copy** | Argon2id password hashes. Session and reset tokens stored only as SHA-256 digests, so they can't be replayed. CSRF tokens can't be derived without `SECRET_KEY` | Schema CHECKs (`password_hash LIKE '$argon2id$%'`, digest length 32) |
 | **Eavesdropping and tampering in transit** | HTTPS at the proxy, HSTS on by default in production, `Secure` `__Host-` cookie. Production refuses database `sslmode` values that allow plaintext (`disable`, `allow`, `prefer`) in `DATABASE_URL` and `MIGRATION_DATABASE_URL`, and migrations apply `DB_SSLMODE` and the same refusal, plain `alembic` included. The local-proxy exception checks every address libpq will dial (`hostaddr`, `PGHOST`, `PGHOSTADDR`), not just the host name. The negotiated database transport is logged at startup and shown by `flask db status`. SMTP requires STARTTLS or TLS. See [ENCRYPTION.md](ENCRYPTION.md) | `test_database_config.py::TestProductionTransportAndKeys`; TLS checks against a scratch server ([ENCRYPTION.md § 5.2](ENCRYPTION.md#52-application--postgresql)) |
@@ -182,10 +183,17 @@ listed in the README.
       `transport: verified`. Production refuses `disable`, `allow` and `prefer`.
 - [ ] Storage encryption under PostgreSQL's data directory, WAL and replicas
       ([ENCRYPTION.md § 6](ENCRYPTION.md#6-encryption-at-rest-database-files--operator-responsibility)).
-- [ ] Console and API on **one origin**. Serve `frontend/dist` with headers
-      such as:
-      `Content-Security-Policy: default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'`,
-      plus `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
+- [ ] Console and API on **one origin**. The console image
+      (`frontend/Dockerfile`) does this and sends
+      `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'`,
+      `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+      `Referrer-Policy: no-referrer` and HSTS
+      (`frontend/nginx/snippets/console-headers.conf`; checked by the CI smoke
+      test). Another web server must send the same headers.
+- [ ] Behind a load balancer or CDN, configure the real client address in
+      nginx (`set_real_ip_from`, see `frontend/nginx/default.conf`) and
+      `TRUSTED_PROXY_COUNT` to the true number of hops, and make the API
+      unreachable except through the proxy.
 - [ ] Proxy-level rate limits on `/api/auth/`, `/api/analyze` and
       `/api/url-check` (R1). The production compose's nginx has a baseline.
 - [ ] AI layer: leave `ANTHROPIC_API_KEY` unset unless sending message text
@@ -237,4 +245,6 @@ vulnerabilities.
 Re-run after the pytest upgrade: `pip-audit 2.10.1` over all 41 installed
 packages found **no known vulnerabilities**, and `npm audit` found 0.
 
-An audit is a snapshot: re-run it before each release.
+An audit is a snapshot: re-run it before each release. Since 2026-12-12 CI
+runs `pip-audit` over both lock files and `npm audit` on every push, and
+Dependabot proposes dependency and base-image updates weekly.
