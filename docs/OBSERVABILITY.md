@@ -96,10 +96,17 @@ strings); `request_completed` replaces it.
 Inside the container `PROMETHEUS_MULTIPROC_DIR=/tmp/metrics` (a RAM-backed
 tmpfs) makes the numbers cover every Gunicorn worker: each worker writes its
 samples there and a scrape merges them. Gunicorn empties the directory at
-start (`on_starting`) and retires a dead worker's gauges (`child_exit`).
-Counters of recycled workers stay in the directory so totals never go
-backwards; the directory grows by a few sparse files per recycled worker
-(`max_requests` = 1000) and is reset when the container restarts.
+start (`on_starting`) and, when a worker exits (`child_exit`), retires its
+gauges and folds its counters and histograms into `counter_archive.db` and
+`histogram_archive.db`, so totals never go backwards and the directory holds
+two archive files plus one set per live worker. Before this, every recycled
+worker (`max_requests` = 1000) left about 30 KiB behind (measured: 3 KiB of
+counters, 26 KiB of histograms), enough to fill the 16 MiB `/tmp` after
+roughly 500 recycles, about half a million requests; a full tmpfs makes
+writing a memory-mapped metrics page fail (SIGBUS). The master archives under
+an exclusive `flock` on `.archive.lock`, and a scrape holds it shared, so a
+scrape never sees a half-archived directory (`tests/test_observability.py`,
+`TestDeadWorkerArchive`).
 
 ### Catalogue
 

@@ -87,6 +87,55 @@ proc_name = "phishguard-api"
 # PROMETHEUS_MULTIPROC_DIR set, each worker writes its samples there and a
 # scrape merges them. Stale files from a previous run would be merged too, so
 # the directory starts empty, and a dead worker's live gauges are retired.
+#
+# A dead worker's counters and histograms must keep counting, so they cannot
+# simply be deleted; left alone, every recycled worker (max_requests) would
+# leave ~30 KiB behind and fill the container's 16 MiB /tmp within days of
+# steady traffic. The master therefore folds them into one archive file per
+# type, under an exclusive lock that scrapes take shared, so a scrape never
+# sees a file vanish or a value counted twice.
+METRICS_ARCHIVE_LOCK = ".archive.lock"  # the same name as in app/observability.py
+ARCHIVED_METRIC_TYPES = ("counter", "histogram")
+
+
+def archive_dead_worker(directory: str, pid: int) -> None:
+    """Add a dead worker's counter and histogram samples to the archive files, then delete its files."""
+    from prometheus_client.mmap_dict import MmapedDict
+
+    with _ExclusiveMetricsLock(directory):
+        for kind in ARCHIVED_METRIC_TYPES:
+            source = os.path.join(directory, f"{kind}_{pid}.db")
+            if not os.path.exists(source):
+                continue
+            archive = MmapedDict(os.path.join(directory, f"{kind}_archive.db"))
+            try:
+                for key, value, _timestamp, _position in MmapedDict.read_all_values_from_file(source):
+                    current, _ = archive.read_value(key)
+                    archive.write_value(key, current + value, 0.0)
+            finally:
+                archive.close()
+            os.remove(source)
+
+
+class _ExclusiveMetricsLock:
+    def __init__(self, directory: str) -> None:
+        self._path = os.path.join(directory, METRICS_ARCHIVE_LOCK)
+        self._handle = None
+
+    def __enter__(self) -> None:
+        try:
+            import fcntl
+        except ImportError:  # not POSIX, so not Gunicorn: nothing runs concurrently
+            return
+        self._handle = open(self._path, "a")  # noqa: SIM115 -- closed in __exit__
+        fcntl.flock(self._handle, fcntl.LOCK_EX)
+
+    def __exit__(self, *exc_info) -> None:
+        if self._handle is not None:
+            self._handle.close()  # releases the lock
+            self._handle = None
+
+
 def on_starting(server) -> None:  # noqa: ANN001 -- Gunicorn server hook
     directory = os.environ.get("PROMETHEUS_MULTIPROC_DIR", "").strip()
     if not directory:
@@ -98,7 +147,12 @@ def on_starting(server) -> None:  # noqa: ANN001 -- Gunicorn server hook
 
 
 def child_exit(server, worker) -> None:  # noqa: ANN001 -- Gunicorn server hook
-    if os.environ.get("PROMETHEUS_MULTIPROC_DIR", "").strip():
+    directory = os.environ.get("PROMETHEUS_MULTIPROC_DIR", "").strip()
+    if directory:
         from prometheus_client import multiprocess
 
-        multiprocess.mark_process_dead(worker.pid)
+        multiprocess.mark_process_dead(worker.pid, directory)
+        try:
+            archive_dead_worker(directory, worker.pid)
+        except Exception:  # noqa: BLE001 -- never take the master down; the files just stay
+            server.log.exception("metrics_archive_failed")

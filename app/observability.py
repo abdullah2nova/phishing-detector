@@ -27,6 +27,8 @@ from __future__ import annotations
 import hmac
 import os
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 from flask import Blueprint, Flask, Response, current_app, g, request
 from prometheus_client import (
@@ -174,6 +176,33 @@ def init_metrics(app: Flask) -> None:
     app.register_blueprint(metrics_bp)
 
 
+# gunicorn.conf.py's master folds dead workers' files into archive files
+# under an exclusive lock on this file; a scrape holds it shared, so it never
+# reads a directory in the middle of that (a vanished file or a value
+# counted twice).
+ARCHIVE_LOCK = ".archive.lock"
+
+
+@contextmanager
+def _archive_lock_shared() -> Iterator[None]:
+    try:
+        import fcntl
+    except ImportError:  # not POSIX: no Gunicorn master archiving concurrently
+        yield
+        return
+    path = os.path.join(os.environ["PROMETHEUS_MULTIPROC_DIR"].strip(), ARCHIVE_LOCK)
+    with open(path, "a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_SH)
+        yield
+
+
+def _exposition() -> bytes:
+    if not MULTIPROCESS:
+        return generate_latest(_registry())
+    with _archive_lock_shared():
+        return generate_latest(_registry())
+
+
 def _registry():
     if MULTIPROCESS:
         from prometheus_client import multiprocess
@@ -201,6 +230,6 @@ def _authorized() -> None:
 @public_endpoint  # its own bearer token instead of a session
 def metrics_route():
     _authorized()
-    response = Response(generate_latest(_registry()), mimetype=CONTENT_TYPE_LATEST)
+    response = Response(_exposition(), mimetype=CONTENT_TYPE_LATEST)
     response.headers["Cache-Control"] = "no-store"
     return response

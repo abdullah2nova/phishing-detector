@@ -261,5 +261,101 @@ class TestMultiProcessAggregation(unittest.TestCase):
         self.assertTrue(any(name.startswith("counter_") for name in files), files)
 
 
+class TestDeadWorkerArchive(unittest.TestCase):
+    """gunicorn.conf.py folds dead workers' files into archives: nothing lost, nothing piles up."""
+
+    run_worker = TestMultiProcessAggregation.WORKER
+
+    def setUp(self) -> None:
+        from test_production_server import load_gunicorn_settings
+
+        self.settings = load_gunicorn_settings()
+        self.directory = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.directory, ignore_errors=True))
+
+    def worker(self, count: int) -> int:
+        """Run one worker process; return its pid (from the files it left)."""
+        before = set(os.listdir(self.directory))
+        env = {**os.environ, "PROMETHEUS_MULTIPROC_DIR": self.directory, "APP_ENV": "testing"}
+        subprocess.run([sys.executable, "-c", self.run_worker, str(PROJECT), TOKEN, str(count)],
+                       env=env, capture_output=True, text=True, timeout=120, check=True)
+        new = {name for name in set(os.listdir(self.directory)) - before if name.startswith("counter_")}
+        self.assertEqual(len(new), 1, new)
+        return int(new.pop()[len("counter_"):-len(".db")])
+
+    def exposition(self) -> str:
+        from prometheus_client import CollectorRegistry, generate_latest, multiprocess
+
+        registry = CollectorRegistry()
+        multiprocess.MultiProcessCollector(registry, path=self.directory)
+        return generate_latest(registry).decode()
+
+    def child_exit(self, pid: int) -> None:
+        """What Gunicorn's master does when a worker exits."""
+        worker = type("Worker", (), {"pid": pid})()
+        server = type("Server", (), {"log": type("Log", (), {"exception": staticmethod(self.fail)})()})()
+        with patch.dict(os.environ, {"PROMETHEUS_MULTIPROC_DIR": self.directory}):
+            self.settings.child_exit(server, worker)
+
+    def test_archiving_keeps_every_value_and_bounds_the_files(self) -> None:
+        from prometheus_client import multiprocess
+
+        requests = {"endpoint": "url_check.url_check_route", "method": "POST", "status_class": "2xx"}
+        pids = [self.worker(3), self.worker(4)]
+        for pid in pids:
+            multiprocess.mark_process_dead(pid, self.directory)  # live gauges go either way
+        before = self.exposition()
+        for pid in pids:
+            self.child_exit(pid)
+        # Byte for byte the same exposition: every counter and histogram sample survived.
+        self.assertEqual(self.exposition(), before)
+        self.assertEqual(sample(before, "phishguard_http_requests_total", **requests), 7)
+        self.assertEqual(sorted(name for name in os.listdir(self.directory) if name.endswith(".db")),
+                         ["counter_archive.db", "histogram_archive.db"])
+
+        # Later workers add to the same two archives.
+        for count in (5, 1):
+            self.child_exit(self.worker(count))
+        after = self.exposition()
+        self.assertEqual(sample(after, "phishguard_http_requests_total", **requests), 13)
+        self.assertEqual(sample(after, "phishguard_http_request_duration_seconds_count",
+                                endpoint="url_check.url_check_route"), 13)
+        self.assertEqual(sorted(name for name in os.listdir(self.directory) if name.endswith(".db")),
+                         ["counter_archive.db", "histogram_archive.db"])
+
+    def test_on_starting_clears_archives_from_a_previous_run(self) -> None:
+        self.child_exit(self.worker(2))
+        with patch.dict(os.environ, {"PROMETHEUS_MULTIPROC_DIR": self.directory}):
+            self.settings.on_starting(None)
+        self.assertEqual([name for name in os.listdir(self.directory) if name.endswith(".db")], [])
+
+    def test_lock_file_name_matches_the_scrape_side(self) -> None:
+        from app import observability
+
+        self.assertEqual(self.settings.METRICS_ARCHIVE_LOCK, observability.ARCHIVE_LOCK)
+
+    @unittest.skipIf(os.name == "nt", "flock is POSIX-only; Gunicorn runs only there (exercised in CI)")
+    def test_a_scrape_waits_while_the_master_archives(self) -> None:
+        import threading
+        import time
+
+        from app import observability
+
+        entered = threading.Event()
+
+        def scrape_side() -> None:
+            with patch.dict(os.environ, {"PROMETHEUS_MULTIPROC_DIR": self.directory}):
+                with observability._archive_lock_shared():
+                    entered.set()
+
+        with self.settings._ExclusiveMetricsLock(self.directory):
+            thread = threading.Thread(target=scrape_side)
+            thread.start()
+            time.sleep(0.3)
+            self.assertFalse(entered.is_set(), "a scrape read the directory during archiving")
+        thread.join(5)
+        self.assertTrue(entered.is_set())
+
+
 if __name__ == "__main__":
     unittest.main()
