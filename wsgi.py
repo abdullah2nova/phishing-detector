@@ -1,7 +1,8 @@
-"""Production WSGI entry point.
+"""Production WSGI entry point: ``gunicorn wsgi:app`` (settings in gunicorn.conf.py).
 
-Deploy this callable behind a production WSGI server and a TLS-terminating
-reverse proxy; ``run.py`` remains a local-development convenience only.
+Serve it behind a TLS-terminating reverse proxy (docs/DEPLOYMENT.md). It
+reads configuration from real environment variables only -- no .env file --
+and ``run.py`` remains a local-development convenience only.
 """
 
 from app import create_app

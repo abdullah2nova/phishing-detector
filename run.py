@@ -28,4 +28,9 @@ from app import create_app  # noqa: E402
 app = create_app()
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", "5000")))
+    if app.config.get("ENVIRONMENT") == "production":
+        # Werkzeug's development server is not built for untrusted traffic.
+        raise SystemExit("APP_ENV=production: serve wsgi:app with Gunicorn (docs/DEPLOYMENT.md), not run.py.")
+    # Loopback by default: the development server should not be reachable from
+    # the network. HOST=0.0.0.0 exposes it deliberately (e.g. inside a VM).
+    app.run(host=os.environ.get("HOST", "127.0.0.1"), port=int(os.environ.get("PORT", "5000")))

@@ -204,9 +204,12 @@ phishguard_api/
 │       ├── styles/               # Design tokens, layout, components
 │       └── test/                 # Vitest + Testing Library suites and fixtures
 ├── config.py                     # Environment config
-├── run.py                        # Development entry point
-├── wsgi.py                       # Production WSGI entry point
-├── requirements.txt              # Dependencies
+├── run.py                        # Development entry point (refuses APP_ENV=production)
+├── wsgi.py                       # Production WSGI entry point (gunicorn wsgi:app)
+├── gunicorn.conf.py              # Production server settings
+├── requirements.txt              # Runtime dependencies (pinned)
+├── requirements-dev.txt          # Runtime + test tools
+├── requirements*.lock            # Hash-locked install sets used by Docker and CI
 ├── .gitignore                    # VCS exclusions
 └── README.md                     # This file
 ```
@@ -236,8 +239,9 @@ python -m venv .venv
 # On macOS/Linux:
 source .venv/bin/activate
 
-# Install dependencies
-pip install -r requirements.txt
+# Install dependencies (runtime + test tools). Docker and CI install the
+# hash-locked equivalent: pip install --require-hashes -r requirements-dev.lock
+pip install -r requirements-dev.txt
 ```
 
 ## Usage
@@ -248,7 +252,7 @@ pip install -r requirements.txt
 python run.py
 ```
 
-Server starts at `http://localhost:5000`. `run.py` and the `flask` CLI load a local `.env` (copy `.env.example`); existing environment variables always win.
+Server starts at `http://127.0.0.1:5000` (loopback only; set `HOST` to change it). This is Werkzeug's development server: `run.py` refuses `APP_ENV=production`. Production runs `gunicorn wsgi:app` with [gunicorn.conf.py](gunicorn.conf.py) (see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)). `run.py` and the `flask` CLI load a local `.env` (copy `.env.example`); existing environment variables always win.
 
 ### Database (PostgreSQL)
 

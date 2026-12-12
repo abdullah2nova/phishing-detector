@@ -25,6 +25,7 @@ LOG_FIELDS = (
     "status",
     "processing_time_ms",
     "error_type",
+    "error_location",
     "sqlstate",
     "database",
     "schema",
@@ -182,5 +183,23 @@ def _register_error_handlers(app: Flask) -> None:
 
     @app.errorhandler(Exception)
     def handle_unexpected_error(err: Exception):
-        app.logger.exception("unhandled_exception", extra={"request_id": getattr(g, "request_id", None)})
+        # The JSON formatter never prints tracebacks or exception messages: they
+        # can quote request data. The type and the innermost frame are enough
+        # to find the bug; the client only ever sees the generic message.
+        app.logger.error("unhandled_exception", extra={
+            "request_id": getattr(g, "request_id", None),
+            "error_type": type(err).__name__,
+            "error_location": _innermost_frame(err),
+        })
         return _error_response(500, "INTERNAL_ERROR", "Internal server error.", "InternalServerError")
+
+
+def _innermost_frame(err: BaseException) -> str | None:
+    import traceback
+    from pathlib import PurePath
+
+    frames = traceback.extract_tb(err.__traceback__)
+    if not frames:
+        return None
+    frame = frames[-1]
+    return f"{PurePath(frame.filename).name}:{frame.lineno} in {frame.name}"
