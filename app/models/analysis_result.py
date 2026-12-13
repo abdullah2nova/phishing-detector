@@ -96,7 +96,13 @@ class UrlFinding:
     features: dict[str, object] = field(default_factory=dict)
     explanation: str = ""
     recommendation: str = ""
-    analysis_version: str = "url-rules-v3"
+    analysis_version: str = "url-rules-v4"
+    # Parts of the address by the Public Suffix List (hostname, registrable
+    # domain, subdomains, scheme, host type), how the destination relates to a
+    # listed organisation, and addresses carried inside this one (open redirects).
+    domain: dict[str, object] = field(default_factory=dict)
+    brand_relation: dict[str, object] = field(default_factory=dict)
+    embedded_urls: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {
@@ -114,10 +120,14 @@ class UrlFinding:
             "explanation": self.explanation,
             "recommendation": self.recommendation,
             "analysis_version": self.analysis_version,
-            # Confidence here counts independent deterministic signals and
-            # their severity (url_intelligence._estimate_confidence); it is
-            # not a probability from a trained model.
+            # Confidence here summarises how many independent deterministic
+            # findings there are and how strong and reliable they are
+            # (app/engine/evidence.confidence); it is not a probability from a
+            # trained model.
             "confidence_basis": "deterministic_signals",
+            "domain": self.domain,
+            "brand_relation": self.brand_relation,
+            "embedded_urls": self.embedded_urls,
         }
 
     def has_indicators(self) -> bool:

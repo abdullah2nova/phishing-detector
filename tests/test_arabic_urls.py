@@ -71,7 +71,7 @@ class TestGulfBrands(unittest.TestCase):
     def test_lookalike_findings_are_never_classified_safe(self) -> None:
         finding = URL_ENGINE.analyze("https://absher-update.example/login")
         self.assertIn(finding.classification, ("SUSPICIOUS", "PHISHING"))
-        self.assertEqual(finding.analysis_version, "url-rules-v3")
+        self.assertEqual(finding.analysis_version, "url-rules-v4")
 
 
 if __name__ == "__main__":

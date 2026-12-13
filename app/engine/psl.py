@@ -92,6 +92,11 @@ class PublicSuffixList:
                     self.rules[".".join(_to_ascii(label) for label in rule.split("."))] = section
             except UnicodeError:
                 continue
+        # The most labels a matching suffix can span (a wildcard adds one).
+        self.max_labels = 1 + max(
+            (key.count(".") + 1 for table in (self.rules, self.wildcards, self.exceptions) for key in table),
+            default=1,
+        )
 
     def split(self, hostname: str) -> DomainParts:
         host = hostname.casefold().strip().rstrip(".")
@@ -110,7 +115,9 @@ class PublicSuffixList:
 
         suffix_start: int | None = None
         section = "unlisted"
-        for index in range(len(labels)):
+        # Only the last few labels can form a listed suffix; starting there keeps
+        # a host of thousands of labels linear instead of quadratic.
+        for index in range(max(0, len(labels) - self.max_labels), len(labels)):
             candidate = ".".join(labels[index:])
             if candidate in self.exceptions:
                 suffix_start, section = index + 1, self.exceptions[candidate]

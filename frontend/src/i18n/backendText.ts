@@ -1,6 +1,6 @@
 /**
  * Fixed English text the backend sends that the interface translates: URL
- * signal titles and descriptions (app/services/url_intelligence.py), storage
+ * signal titles and descriptions (app/engine/catalog.py), storage
  * names, and common server messages. Anything not listed is shown as sent.
  * tests/test_frontend_translations.py fails when a backend signal title or
  * description is missing here; src/test/i18n.test.ts fails when one of these
@@ -44,6 +44,45 @@ export const URL_SIGNAL_TEXT: readonly string[] = [
   'Heavy encoding can obscure otherwise visible URL content.',
   'Possible typosquatting',
   'The registrable hostname is a close edit-distance match to a configured official domain.',
+  // Added with url-rules-v4 (app/engine/catalog.py).
+  'Script or embedded-page link',
+  'The link runs code or carries a page inside itself (javascript:, data:, vbscript: or file:) instead of pointing to a website.',
+  'Unusual link type',
+  'The link uses a scheme other than http or https.',
+  'Link to a private or local network address',
+  'The link points to a private, local or reserved address, which no genuine public service sends. The engine never connects to it.',
+  'Disguised IP address',
+  'The host is an IP address written in decimal, hexadecimal, octal or shortened form, a trick that hides where the link goes.',
+  'Misleading address before the @',
+  'A browser ignores everything before the @ in a link. Here that part looks like a trusted address while the real destination comes after it.',
+  'Mixed alphabets in the domain',
+  'One label of the domain mixes letters from different alphabets, such as Latin and Cyrillic, which is how look-alike domains are built.',
+  'Look-alike characters imitate a brand',
+  "Read with its look-alike characters as Latin letters, the domain spells a listed organisation's name, but it is not one of that organisation's official domains.",
+  'Brand placed in front of another domain',
+  "A listed organisation's name or domain appears at the start of the address, but the domain that actually receives the visit is a different one.",
+  'Brand name under an unlisted domain ending',
+  "The domain is a listed organisation's name under a different ending. Organisations do own such domains, but this one is not in the official list.",
+  'Brand name in the link path',
+  "A listed organisation's name or domain appears in the path of a link to an unrelated domain.",
+  'Official domain of a listed organisation',
+  'The link goes to a domain listed as official for this organisation. That does not make every page or request on it genuine.',
+  'Government domain ending',
+  'The domain is under an ending reserved for government bodies (such as gov.sa). That does not make every page or request on it genuine.',
+  'Site on a shared hosting platform',
+  'The domain is a subdomain of a platform where anyone can publish a site, so the name says little about who runs it.',
+  'Link to an app or program file',
+  'The link points to an installable file (such as .apk or .exe). Messages that push installs outside official app stores are a common way to spread malware.',
+  'Double-encoded characters',
+  'Characters in the link are percent-encoded twice, which hides its real structure from people and filters.',
+  'Encoded characters in the domain',
+  'The domain itself contains percent-encoded characters, which hides what it really says.',
+  'Link that forwards to another address',
+  'A parameter of the link holds a second, complete address, a common way to pass through a trusted site to an untrusted destination. The second address was inspected too.',
+  'Random-looking domain name',
+  'The domain name looks machine-generated (long, with few vowels or many digits). This is a weak, statistical hint only.',
+  'Backslashes in the link',
+  'Backslashes are read as slashes by some browsers but not by people, which can disguise where a link goes.',
 ]
 
 export const BACKEND_TEXT: readonly string[] = [

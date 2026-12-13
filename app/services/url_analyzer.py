@@ -55,6 +55,12 @@ URL_PATTERN = re.compile(
 BARE_DOMAIN_TLDS = frozenset((
     "com", "net", "org", "info", "biz", "gov", "edu", "xyz", "top", "club", "shop", "online", "site", "live",
     "link", "click", "tk", "ml", "ga", "cf", "gq", "co", "io", "app", "me",
+    # Gulf and regional country codes, and endings often seen in bulk phishing
+    # registrations. Ordinary words ("today", "help") are left out: text such
+    # as "Thanks.Today" must not become a link.
+    "sa", "ae", "kw", "qa", "bh", "om", "eg", "jo", "uk", "us", "ly", "gl", "gd", "cc", "ws",
+    "pw", "icu", "buzz", "cyou", "sbs", "cfd", "vip", "bond", "lat", "mom", "lol", "store", "tech",
+    "website", "space", "dev", "ai",
 ))
 # Bare domains are found by scanning runs of host characters in one linear
 # pass. (A single backtracking regex for "labels ending in a known TLD" took
