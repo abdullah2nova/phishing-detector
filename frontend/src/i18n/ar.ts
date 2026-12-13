@@ -91,6 +91,7 @@ export const AR: Readonly<Record<string, string>> = {
   "Low": "منخفض",
   "Medium": "متوسط",
   "High": "مرتفع",
+  "Info": "معلومة",
   "No strong phishing indicators were detected. This is not a guarantee that the content is safe.": "لم تُرصد مؤشرات تصيّد قوية. هذا لا يضمن أن المحتوى آمن.",
   "Some indicators warrant caution. Verify independently before acting.": "بعض المؤشرات تستدعي الحذر. تحقّق بشكل مستقل قبل أي إجراء.",
   "Multiple or strong phishing indicators were detected. Do not act on this content.": "رُصدت مؤشرات تصيّد متعددة أو قوية. لا تتصرف بناءً على هذا المحتوى.",

@@ -3,6 +3,7 @@ import { AR } from '../i18n/ar'
 import { ANALYSIS_STRINGS } from '../i18n/analysisText'
 import { BACKEND_TEXT } from '../i18n/backendText'
 import { countLabel, makeI18n, translate } from '../i18n/i18n'
+import { SEVERITY_LABEL } from '../utils/risk'
 
 /** Every interface source file (tests excluded), as text. */
 const SOURCES = import.meta.glob(['../**/*.{ts,tsx}', '!../test/**', '!../**/*.d.ts'], {
@@ -87,6 +88,14 @@ describe('Arabic interface text', () => {
     const words = (text: string) => /[a-z]{3}/.test(text.replace(/\{\w+\}/g, ''))
     const untranslated = Object.entries(AR).filter(([key, value]) => value === key && words(key))
     expect(untranslated.map(([key]) => key)).toEqual([])
+  })
+})
+
+describe('labels built from backend codes', () => {
+  it('translates every signal severity, including INFO', () => {
+    const { t } = makeI18n('ar')
+    for (const label of Object.values(SEVERITY_LABEL)) expect(label in AR, label).toBe(true)
+    expect(t(SEVERITY_LABEL.INFO)).toBe('معلومة')
   })
 })
 

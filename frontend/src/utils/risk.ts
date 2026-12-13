@@ -46,6 +46,14 @@ export const CLASSIFICATION_META: Record<UrlClassification, { label: string; ton
   UNKNOWN: { label: msg('No local verdict'), tone: 'neutral' },
 }
 
+/** Interface text for each signal severity, written out so the translation coverage test sees it. */
+export const SEVERITY_LABEL: Record<SignalSeverity, string> = {
+  INFO: msg('Info'),
+  LOW: msg('Low'),
+  MEDIUM: msg('Medium'),
+  HIGH: msg('High'),
+}
+
 export const SEVERITY_TONE: Record<SignalSeverity, RiskMeta['tone'] | 'neutral'> = {
   INFO: 'neutral',
   LOW: 'low',
