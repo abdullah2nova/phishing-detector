@@ -31,7 +31,8 @@ export default defineConfig(({ mode }) => {
     test: {
       environment: 'jsdom',
       setupFiles: ['./src/test/setup.ts'],
-      css: false,
+      // Stylesheets stay unprocessed, except raw text read by the RTL style test.
+      css: { include: [/\.css\?raw$/] },
       restoreMocks: true,
     },
   }

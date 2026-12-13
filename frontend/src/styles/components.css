@@ -1133,6 +1133,11 @@
   transform: scaleX(-1);
 }
 
+/* The select caret sits in the inline-end padding, which is on the left in Arabic. */
+[dir='rtl'] .select {
+  background-position: 11px 52%, 16px 52%;
+}
+
 /* The selected-row marker sits on the reading-start edge. */
 [dir='rtl'] .table--interactive tbody tr[data-selected='true'] td:first-child {
   box-shadow: inset -3px 0 0 var(--accent);
