@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-14.1",
+  "version": "2026-12-14.2",
   "description": "Organisations commonly named in phishing messages, with the domains they officially use. Used to tell whether a message that claims to come from an organisation links to that organisation's own domains.",
   "review_note": "Official domains were compiled from public knowledge for this release and were not verified against live DNS or the organisations themselves. A domain missing here is not suspicious by that fact alone; review and extend the list before relying on it in production.",
   "fields": {
@@ -17,7 +17,7 @@
   "brands": [
     {
       "id": "alrajhibank", "category": "bank", "country": "SA",
-      "names": {"en": ["Al Rajhi Bank", "Al Rajhi", "Alrajhi", "Rajhi Bank"], "ar": ["الراجحي", "مصرف الراجحي", "بنك الراجحي"]},
+      "names": {"en": ["Al Rajhi Bank", "Al Rajhi", "Alrajhi", "Rajhi Bank", "El Rajhi", "Elrajhi", "Bank el Rajhi"], "ar": ["الراجحي", "مصرف الراجحي", "بنك الراجحي"]},
       "domain_tokens": ["alrajhi", "rajhi", "alrajhibank"],
       "official_domains": ["alrajhibank.com.sa"]
     },

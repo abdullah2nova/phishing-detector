@@ -49,6 +49,7 @@ ACTIONS: dict[str, tuple[str, ...]] = {
         "اضغط", "اضغطي", "انقر", "انقري", "افتح", "افتحي", "اتبع", "تابع الرابط", "زر الرابط", "ادخل على",
         "ادخل الرابط", "ادخلي على", "عبر الرابط", "من خلال الرابط", "الرابط التالي", "على الرابط",
         "click", "tap", "open", "visit", "follow", "go to", "click here", "tap here", "follow the link",
+        "review", "check", "see", "view", "راجع", "شاهد", "تصفح",
         "claim", "claim your", "claim now", "redeem", "لاستلام", "استلم", "استلمي", "استلام",
         "edghat", "edgha6", "efta7",
     ),
@@ -113,7 +114,7 @@ OBJECTS: dict[str, tuple[str, ...]] = {
         "رقم البطاقة", "بيانات البطاقة", "البطاقة الائتمانية", "بطاقة الائتمان", "بطاقتك الائتمانية",
         "بطاقة مدى", "رمز cvv", "الرقم الخلفي", "الأرقام الثلاثة", "تاريخ الانتهاء", "تاريخ انتهاء البطاقة",
         "card number", "card details", "credit card", "debit card", "cvv", "cvc", "expiry date",
-        "expiration date", "card information", "card info", "bayanat el bitaqa",
+        "expiration date", "card information", "card info", "your card", "بطاقتك", "bayanat el bitaqa",
     ),
     "bank_account": (
         "رقم الحساب", "بيانات الحساب", "الآيبان", "ايبان", "الايبان", "رقم الآيبان", "بياناتك البنكية",
@@ -191,9 +192,14 @@ CUES: dict[str, tuple[str, ...]] = {
         "department of", "embassy", "federal", "revenue service",
     ),
     "fine": (
-        "مخالفة", "مخالفات", "غرامة", "مخالفة مرورية", "غير مسددة", "غير مدفوعة", "متأخرات",
-        "fine", "fines", "penalty", "violation", "overdue", "unpaid", "outstanding balance", "outstanding amount",
+        "مخالفة", "مخالفات", "غرامة", "مخالفة مرورية",
+        "fine", "fines", "penalty", "violation", "traffic ticket",
         "mukhalafa", "gharama",
+    ),
+    # Money said to be owed (a fine, a fee or a bill).
+    "unpaid": (
+        "غير مسددة", "غير مدفوعة", "متأخرات", "مستحقات",
+        "overdue", "unpaid", "outstanding balance", "outstanding amount", "past due",
     ),
     "fee": (
         "رسوم", "رسم", "مبلغ رمزي", "رسوم التوصيل", "رسوم الجمارك", "رسوم التسجيل", "رسوم الشحن",
@@ -292,7 +298,9 @@ CUES: dict[str, tuple[str, ...]] = {
     "awareness": (
         "احذر", "احذروا", "احذري", "تحذير", "توعية", "توعوي", "رسائل احتيالية", "الرسائل الاحتيالية",
         "الاحتيال", "احتيال", "احتيالية", "النصب", "رسائل مشبوهة", "الروابط المشبوهة", "التصيد",
+        "المحتال", "المحتالون", "المحتالين", "محتالين", "محتالون", "النصابين", "النصابون",
         "beware", "be careful", "be aware", "scam", "scams", "scammer", "scammers", "phishing", "fraud",
+        "fraudster", "fraudsters", "criminals", "con artists",
         "fraudulent", "awareness", "stay safe", "report suspicious", "suspicious messages", "fake messages",
     ),
     "official_channel": (
@@ -319,5 +327,13 @@ DEADLINE_PATTERN = (
     r"(?:ساعه|ساعات|دقيقه|دقائق|دقايق|يوم|ايام|hours?|hrs?|minutes?|mins?|days?|sa3a|sa3at)"
     r"|(?:خلال|في غضون|within|khilal)\s{0,3}(?:ساعه|يوم|ساعتين|يومين|an hour|a day|one hour)"
 )
+# "Scammers ask you to ...": an action after these, in a sentence about scams,
+# is described, not requested.
+REPORTING_VERBS = (
+    "ask you to", "asks you to", "asking you to", "asked you to", "ask you for", "request you to",
+    "tell you to", "tells you to", "urge you to", "pressure you to", "try to get you to", "want you to",
+    "يطلب منك", "يطلبون منك", "تطلب منك", "يطالبك", "تطالبك", "يطلبون", "تطلب",
+)
+
 # Words just before an action that report it as already done ("تم تحديث بياناتك").
 COMPLETED = ("تم", "was", "were", "has been", "have been", "had been", "successfully", "already", "بنجاح")

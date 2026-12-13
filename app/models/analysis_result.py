@@ -169,10 +169,14 @@ class AnalysisResult:
     pattern_explanation: str
     ai_finding: Optional[AIFinding]
     recommendations: list[str]
-    analysis_version: str = "message-rules-v3"
+    analysis_version: str = "message-intel-v4"
     language: str = "unknown"
     pattern_categories: list[dict] = field(default_factory=list)
     recommendation_codes: list[str] = field(default_factory=list)
+    # The deterministic engine's full assessment (app/engine/assessment.py):
+    # 4-level risk, confidence, state, what the message wants, evidence with
+    # its exact text and contribution, per-link inspection, recommendations.
+    intelligence: Optional[dict] = None
 
     # Discriminator shared with UrlScanResult so history can hold both kinds.
     # Deliberately unannotated: it is a class constant, not a dataclass field.
@@ -184,12 +188,17 @@ class AnalysisResult:
     def assessment(self) -> dict:
         ai = self.ai_finding
         ai_ok = ai is not None and not ai.error
-        has_indicators = bool(
-            self.keyword_matches
-            or self.pattern_signals
-            or any(finding.has_indicators() for finding in self.url_findings)
-            or (ai_ok and ai.score > 0)  # type: ignore[union-attr]
-        )
+        if self.intelligence is not None:
+            # Indicators are what the combined evidence supports (score 20 and
+            # above), not any single word a keyword list matched.
+            has_indicators = bool(self.intelligence.get("score", 0) >= 20 or (ai_ok and ai.score > 0))  # type: ignore[union-attr]
+        else:
+            has_indicators = bool(
+                self.keyword_matches
+                or self.pattern_signals
+                or any(finding.has_indicators() for finding in self.url_findings)
+                or (ai_ok and ai.score > 0)  # type: ignore[union-attr]
+            )
         return evidence_assessment(has_indicators, ai_confidence=ai.confidence if ai_ok else None)  # type: ignore[union-attr]
 
     def to_dict(self) -> dict:
@@ -220,6 +229,7 @@ class AnalysisResult:
                 "version": self.analysis_version,
                 "engine": "rule-based heuristic risk analysis",
             },
+            "intelligence": self.intelligence,
         }
 
 

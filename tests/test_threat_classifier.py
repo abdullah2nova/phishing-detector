@@ -28,13 +28,25 @@ class TestClassifyMessage(unittest.TestCase):
         result = classify_message("Please verify your password urgently at http://192.168.1.5/login")
         self.assertIsNone(result.ai_finding)
 
-    def test_overall_score_is_max_of_layers(self) -> None:
+    def test_overall_score_is_the_evidence_assessment(self) -> None:
+        """Since message-intel-v4 the verdict is the deterministic engine's combined
+        evidence (app/engine), not the highest single layer; without AI the two match."""
         result = classify_message(
             "URGENT: verify your password now at http://192.168.1.5/login-secure-update-account"
         )
-        layer_scores = [result.keyword_score, result.pattern_score] + [f.score for f in result.url_findings]
-        self.assertEqual(result.overall_score, max(layer_scores))
+        assert result.intelligence is not None
+        self.assertEqual(result.overall_score, result.intelligence["score"])
         self.assertEqual(result.overall_level, "HIGH")
+        self.assertIn(result.intelligence["level"], ("HIGH", "CRITICAL"))
+        # The layers are still reported, and the link was inspected.
+        self.assertGreater(result.keyword_score, 0)
+        self.assertEqual(len(result.url_findings), 1)
+
+    def test_a_single_layer_no_longer_decides_alone(self) -> None:
+        """A genuine one-time-code notice matches keywords ("code", "share") but asks for nothing."""
+        result = classify_message("Your one-time code is 739204. Never share this code with anyone.")
+        self.assertGreater(result.keyword_score + result.pattern_score, 0)
+        self.assertEqual(result.overall_level, "LOW")
 
     def test_result_has_a_stable_shape(self) -> None:
         result = classify_message("Hi, just checking in about tomorrow's meeting.")
@@ -53,7 +65,8 @@ class TestClassifyMessage(unittest.TestCase):
         )
         result = classify_message(message)
         self.assertGreater(result.keyword_score, 100)
-        self.assertEqual(result.overall_score, 100)
+        self.assertLessEqual(result.overall_score, 100)
+        self.assertGreaterEqual(result.overall_score, 0)
 
     @patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-key"})
     def test_ai_failure_is_redacted_and_non_fatal(self) -> None:

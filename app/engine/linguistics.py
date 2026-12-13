@@ -53,10 +53,11 @@ class Hit:
     sentence: int
     negated: bool = False    # "لا تشاركه", "never share"
     completed: bool = False  # "تم تحديث", "has been updated"
+    reported: bool = False   # "scam messages ask you to verify ..." (described, not asked)
 
     @property
     def active(self) -> bool:
-        return not self.negated and not self.completed
+        return not self.negated and not self.completed and not self.reported
 
 
 @dataclass(frozen=True)
@@ -143,6 +144,7 @@ def _alternation(words: tuple[str, ...]) -> str:
 _NEGATED = re.compile(rf"(?:^|[^\w'])[وف]?(?:{_alternation(lexicon.NEGATORS)})(?:\s+[\w']+){{0,2}}\s*$")
 _CONDITIONAL = re.compile(rf"(?:^|[^\w'])[وف]?(?:{_alternation(lexicon.CONDITIONALS)})\s+(?:[\w']+\s+){{0,1}}$")
 _COMPLETED = re.compile(rf"(?:^|[^\w'])[وف]?(?:{_alternation(lexicon.COMPLETED)})(?:\s+[\w']+){{0,1}}\s*$")
+_REPORTED = re.compile(rf"(?:^|[^\w'])(?:{_alternation(lexicon.REPORTING_VERBS)})(?![\w])")
 _DEADLINE = re.compile(lexicon.DEADLINE_PATTERN)
 _ME_AFTER = re.compile(r"^\s{0,2}(?:لي|li|me|to me|for me|علي)(?![\w])")
 
@@ -201,6 +203,7 @@ def find_hits(analysis: TextAnalysis) -> list[Hit]:
                            norm_start, norm_end, sentence_of(norm_start)))
     hits = _resolve_overlaps(raw)
 
+    about_scams = {hit.sentence for hit in hits if hit.kind == "cue" and hit.concept == "awareness"}
     resolved: list[Hit] = []
     for hit in hits:
         if hit.kind == "action":
@@ -208,8 +211,11 @@ def find_hits(analysis: TextAnalysis) -> list[Hit]:
             window = text[max(sentence_start, hit.norm_start - 48):hit.norm_start]
             negated = _negated(window)
             completed = not negated and bool(_COMPLETED.search(window))
-            if negated or completed:
-                hit = replace(hit, negated=negated, completed=completed)
+            # In a sentence about scams, everything after "they ask you to" is described:
+            # "scammers ask you to confirm your password or send a code".
+            reported = hit.sentence in about_scams and bool(_REPORTED.search(text[sentence_start:hit.norm_start]))
+            if negated or completed or reported:
+                hit = replace(hit, negated=negated, completed=completed, reported=reported)
         resolved.append(hit)
     resolved.sort(key=lambda hit: (hit.norm_start, hit.norm_end))
     return resolved

@@ -165,7 +165,7 @@ class TestResultContract(unittest.TestCase):
 
         data = classify_message("تم تعليق حسابك، أرسل رمز التحقق فوراً").to_dict()
         self.assertEqual(data["language"], "ar")
-        self.assertEqual(data["analysis"]["version"], "message-rules-v3")
+        self.assertEqual(data["analysis"]["version"], "message-intel-v4")
         codes = {category["code"] for category in data["patterns"]["categories"]}
         self.assertTrue({"fear", "credentials", "urgency"} <= codes, codes)
         self.assertEqual(data["recommendations"], [RECOMMENDATIONS[code] for code in data["recommendation_codes"]])

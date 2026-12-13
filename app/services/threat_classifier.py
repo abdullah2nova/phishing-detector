@@ -1,13 +1,19 @@
 """Integrates all analysis layers into one explainable verdict.
 
 This module orchestrates the complete analysis pipeline:
-  1. Keyword scoring (via phishing_analyzer)
-  2. URL extraction and scoring (via url_analyzer)
-  3. Behavior pattern detection (via phishing_analyzer)
-  4. Optional AI semantic analysis (via Anthropic Claude API, if configured)
+  1. The deterministic intelligence engine (app/engine): input analysis,
+     the bilingual linguistic and social-engineering reading, static
+     inspection of every link and the correlation between them, scored as
+     combined evidence. It runs locally, with no network access or model.
+  2. The earlier keyword and behaviour-pattern layers (phishing_analyzer),
+     kept as additional, explainable views of the text.
+  3. Optional AI semantic analysis (via Anthropic Claude API, if configured).
 
-The overall score is the maximum across all layers: any single suspicious layer
-is enough to trigger a warning, which is the correct default for security tools.
+The overall score is the engine's evidence score; when the optional AI layer
+is configured and answers, the higher of the two is used. The keyword and
+pattern scores are shown as layers but no longer decide the verdict on their
+own: single words raised warnings on genuine messages (a one-time code notice
+that says "do not share it"), which the combined evidence does not.
 
 AI Integration:
   The AI layer uses Claude Haiku 4.5 for fast, cheap semantic analysis. This is
@@ -34,6 +40,7 @@ import os
 import time
 from typing import Optional
 
+from app.engine.assessment import assess
 from app.models.analysis_result import AIFinding, AnalysisResult, UrlFinding, new_id, now_iso
 from app.services.phishing_analyzer import (
     RECOMMENDATIONS,
@@ -41,8 +48,7 @@ from app.services.phishing_analyzer import (
     analyze_message,
     recommendation_codes,
 )
-from app.services.url_analyzer import extract_urls
-from app.services.url_intelligence import UrlAnalysisEngine
+from app.services.url_intelligence import UrlAnalysisEngine, finding_from_inspection
 from app.utils.scoring import risk_level
 
 try:
@@ -360,9 +366,8 @@ def classify_message(message: str, request_timeout: float | None = None, *, ai_a
     """
     keyword_score, keyword_matches = analyze_message(message)
 
-    urls = extract_urls(message)
-    url_findings = [URL_ENGINE.analyze(url) for url in urls]
-    url_score = max((finding.score for finding in url_findings), default=0)
+    intelligence = assess(message)
+    url_findings = [finding_from_inspection(inspection) for inspection in intelligence.inspections]
 
     pattern_analysis = analyze_behavior_patterns(message)
     pattern_score = int(pattern_analysis["score"])
@@ -371,7 +376,7 @@ def classify_message(message: str, request_timeout: float | None = None, *, ai_a
                               max_input_chars=ai_max_input_chars, skip_reason=ai_skip_reason)
     ai_score = ai_finding.score if (ai_finding is not None and not ai_finding.error) else 0
 
-    overall_score = min(100, max(keyword_score, url_score, pattern_score, ai_score))
+    overall_score = min(100, max(intelligence.score, ai_score))
 
     codes = recommendation_codes(
         keyword_matches,
@@ -396,4 +401,5 @@ def classify_message(message: str, request_timeout: float | None = None, *, ai_a
         language=str(pattern_analysis["language"]),
         pattern_categories=list(pattern_analysis["categories"]),  # type: ignore[call-overload]
         recommendation_codes=codes,
+        intelligence=intelligence.to_dict(),
     )
