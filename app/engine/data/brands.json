@@ -1,0 +1,235 @@
+{
+  "version": "2026-12-14.1",
+  "description": "Organisations commonly named in phishing messages, with the domains they officially use. Used to tell whether a message that claims to come from an organisation links to that organisation's own domains.",
+  "review_note": "Official domains were compiled from public knowledge for this release and were not verified against live DNS or the organisations themselves. A domain missing here is not suspicious by that fact alone; review and extend the list before relying on it in production.",
+  "fields": {
+    "names.en": "English names, matched case-insensitively as whole words",
+    "names.en_cased": "English names that are also ordinary words, matched only with this exact capitalisation (UPS, Apple, Chase Bank)",
+    "names.ar": "Arabic names, matched after Arabic normalisation, with attached clitics",
+    "domain_tokens": "Hostname words that name the organisation; tokens of five or more letters are also recognised inside a longer label next to words such as secure, login or update",
+    "official_domains": "Domains the organisation uses; their subdomains count as official too",
+    "role": "channel: usually named as a way to get in touch, not as the sender, so a mention is not read as a claim to be it"
+  },
+  "government_suffixes": [
+    "gov", "mil", "gov.sa", "gov.ae", "gov.kw", "gov.qa", "gov.bh", "gov.om", "gov.eg", "gov.jo",
+    "gov.uk", "gov.au", "gc.ca", "gov.in", "go.jp", "gouv.fr", "gob.es", "europa.eu"
+  ],
+  "brands": [
+    {
+      "id": "alrajhibank", "category": "bank", "country": "SA",
+      "names": {"en": ["Al Rajhi Bank", "Al Rajhi", "Alrajhi", "Rajhi Bank"], "ar": ["الراجحي", "مصرف الراجحي", "بنك الراجحي"]},
+      "domain_tokens": ["alrajhi", "rajhi", "alrajhibank"],
+      "official_domains": ["alrajhibank.com.sa"]
+    },
+    {
+      "id": "snb", "category": "bank", "country": "SA",
+      "names": {"en": ["Saudi National Bank", "AlAhli Bank", "Al Ahli Bank"], "en_cased": ["SNB"], "ar": ["البنك الأهلي", "الأهلي السعودي", "البنك الأهلي السعودي"]},
+      "domain_tokens": ["alahli", "snb"],
+      "official_domains": ["alahli.com"]
+    },
+    {
+      "id": "riyadbank", "category": "bank", "country": "SA",
+      "names": {"en": ["Riyad Bank"], "ar": ["بنك الرياض"]},
+      "domain_tokens": ["riyadbank"],
+      "official_domains": ["riyadbank.com"]
+    },
+    {
+      "id": "emiratesnbd", "category": "bank", "country": "AE",
+      "names": {"en": ["Emirates NBD"], "ar": ["الإمارات دبي الوطني", "بنك الإمارات دبي الوطني"]},
+      "domain_tokens": ["emiratesnbd", "enbd"],
+      "official_domains": ["emiratesnbd.com"]
+    },
+    {
+      "id": "paypal", "category": "payment", "country": "",
+      "names": {"en": ["PayPal"], "ar": ["باي بال"]},
+      "domain_tokens": ["paypal"],
+      "official_domains": ["paypal.com", "paypalobjects.com"]
+    },
+    {
+      "id": "chase", "category": "bank", "country": "US",
+      "names": {"en": ["Chase Bank", "JPMorgan Chase"]},
+      "domain_tokens": ["chase"],
+      "official_domains": ["chase.com"]
+    },
+    {
+      "id": "wellsfargo", "category": "bank", "country": "US",
+      "names": {"en": ["Wells Fargo"]},
+      "domain_tokens": ["wellsfargo"],
+      "official_domains": ["wellsfargo.com"]
+    },
+    {
+      "id": "absher", "category": "government", "country": "SA",
+      "names": {"en": ["Absher"], "ar": ["منصة أبشر", "أبشر أفراد", "في أبشر", "عبر أبشر", "تطبيق أبشر", "حساب أبشر", "حسابك في أبشر"]},
+      "domain_tokens": ["absher"],
+      "official_domains": ["absher.sa"]
+    },
+    {
+      "id": "nafath", "category": "government", "country": "SA",
+      "names": {"en": ["Nafath"], "ar": ["منصة نفاذ", "نفاذ الوطني", "النفاذ الوطني", "تطبيق نفاذ"]},
+      "domain_tokens": ["nafath"],
+      "official_domains": ["nafath.sa", "iam.gov.sa"]
+    },
+    {
+      "id": "tawakkalna", "category": "government", "country": "SA",
+      "names": {"en": ["Tawakkalna"], "ar": ["توكلنا", "تطبيق توكلنا"]},
+      "domain_tokens": ["tawakkalna"],
+      "official_domains": []
+    },
+    {
+      "id": "zatca", "category": "government", "country": "SA",
+      "names": {"en": ["Zakat, Tax and Customs Authority"], "en_cased": ["ZATCA"], "ar": ["هيئة الزكاة والضريبة والجمارك", "هيئة الزكاة"]},
+      "domain_tokens": ["zatca"],
+      "official_domains": ["zatca.gov.sa"]
+    },
+    {
+      "id": "irs", "category": "government", "country": "US",
+      "names": {"en": ["Internal Revenue Service"], "en_cased": ["IRS"]},
+      "domain_tokens": ["irs"],
+      "official_domains": ["irs.gov"]
+    },
+    {
+      "id": "hmrc", "category": "government", "country": "GB",
+      "names": {"en_cased": ["HMRC"]},
+      "domain_tokens": ["hmrc"],
+      "official_domains": ["gov.uk"]
+    },
+    {
+      "id": "saudipost", "category": "courier", "country": "SA",
+      "names": {"en": ["Saudi Post", "SPL Online"], "en_cased": ["SPL"], "ar": ["البريد السعودي"]},
+      "domain_tokens": ["saudipost", "splonline"],
+      "official_domains": ["splonline.com.sa"]
+    },
+    {
+      "id": "aramex", "category": "courier", "country": "",
+      "names": {"en": ["Aramex"], "ar": ["أرامكس"]},
+      "domain_tokens": ["aramex"],
+      "official_domains": ["aramex.com"]
+    },
+    {
+      "id": "smsa", "category": "courier", "country": "SA",
+      "names": {"en": ["SMSA Express"], "en_cased": ["SMSA"], "ar": ["سمسا"]},
+      "domain_tokens": ["smsa", "smsaexpress"],
+      "official_domains": ["smsaexpress.com"]
+    },
+    {
+      "id": "dhl", "category": "courier", "country": "",
+      "names": {"en": ["DHL"], "ar": ["دي إتش إل"]},
+      "domain_tokens": ["dhl"],
+      "official_domains": ["dhl.com"]
+    },
+    {
+      "id": "fedex", "category": "courier", "country": "",
+      "names": {"en": ["FedEx"], "ar": ["فيديكس", "فيدكس"]},
+      "domain_tokens": ["fedex"],
+      "official_domains": ["fedex.com"]
+    },
+    {
+      "id": "ups", "category": "courier", "country": "US",
+      "names": {"en_cased": ["UPS"]},
+      "domain_tokens": ["ups"],
+      "official_domains": ["ups.com"]
+    },
+    {
+      "id": "usps", "category": "courier", "country": "US",
+      "names": {"en_cased": ["USPS"]},
+      "domain_tokens": ["usps"],
+      "official_domains": ["usps.com"]
+    },
+    {
+      "id": "emiratespost", "category": "courier", "country": "AE",
+      "names": {"en": ["Emirates Post"], "ar": ["بريد الإمارات"]},
+      "domain_tokens": ["emiratespost"],
+      "official_domains": ["emiratespost.ae"]
+    },
+    {
+      "id": "royalmail", "category": "courier", "country": "GB",
+      "names": {"en": ["Royal Mail"]},
+      "domain_tokens": ["royalmail"],
+      "official_domains": ["royalmail.com"]
+    },
+    {
+      "id": "stc", "category": "telecom", "country": "SA",
+      "names": {"en": ["stc"], "ar": ["إس تي سي", "اس تي سي"]},
+      "domain_tokens": ["stc", "mystc"],
+      "official_domains": ["stc.com.sa"]
+    },
+    {
+      "id": "mobily", "category": "telecom", "country": "SA",
+      "names": {"en": ["Mobily"], "ar": ["موبايلي"]},
+      "domain_tokens": ["mobily"],
+      "official_domains": ["mobily.com.sa"]
+    },
+    {
+      "id": "etisalat", "category": "telecom", "country": "AE",
+      "names": {"en": ["Etisalat"]},
+      "domain_tokens": ["etisalat"],
+      "official_domains": ["etisalat.ae"]
+    },
+    {
+      "id": "amazon", "category": "ecommerce", "country": "",
+      "names": {"en_cased": ["Amazon"], "ar": ["أمازون"]},
+      "domain_tokens": ["amazon"],
+      "official_domains": ["amazon.com", "amazon.sa", "amazon.ae", "amazon.co.uk", "amazon.de"]
+    },
+    {
+      "id": "noon", "category": "ecommerce", "country": "AE",
+      "names": {"en_cased": ["Noon"]},
+      "domain_tokens": ["noon"],
+      "official_domains": ["noon.com"]
+    },
+    {
+      "id": "careem", "category": "technology", "country": "AE",
+      "names": {"en": ["Careem"], "ar": ["كريم للتوصيل", "تطبيق كريم"]},
+      "domain_tokens": ["careem"],
+      "official_domains": ["careem.com"]
+    },
+    {
+      "id": "apple", "category": "technology", "country": "",
+      "names": {"en": ["Apple ID", "Apple Support", "iCloud"], "en_cased": ["Apple"], "ar": ["أبل", "آبل", "ابل ايدي"]},
+      "domain_tokens": ["apple", "icloud", "appleid"],
+      "official_domains": ["apple.com", "icloud.com"]
+    },
+    {
+      "id": "microsoft", "category": "technology", "country": "",
+      "names": {"en": ["Microsoft", "Office 365", "Microsoft 365", "OneDrive", "SharePoint"], "en_cased": ["Outlook"], "ar": ["مايكروسوفت"]},
+      "domain_tokens": ["microsoft", "office365", "onedrive", "sharepoint", "outlook"],
+      "official_domains": ["microsoft.com", "microsoftonline.com", "live.com", "office.com", "outlook.com", "sharepoint.com"]
+    },
+    {
+      "id": "google", "category": "technology", "country": "",
+      "names": {"en": ["Google", "Gmail"], "ar": ["جوجل", "قوقل"]},
+      "domain_tokens": ["google", "gmail"],
+      "official_domains": ["google.com", "gmail.com", "googleusercontent.com"]
+    },
+    {
+      "id": "netflix", "category": "technology", "country": "",
+      "names": {"en": ["Netflix"], "ar": ["نتفليكس"]},
+      "domain_tokens": ["netflix"],
+      "official_domains": ["netflix.com"]
+    },
+    {
+      "id": "facebook", "category": "social", "country": "",
+      "names": {"en": ["Facebook"], "en_cased": ["Meta"], "ar": ["فيسبوك", "فيس بوك"]},
+      "domain_tokens": ["facebook"],
+      "official_domains": ["facebook.com", "meta.com", "fb.com"]
+    },
+    {
+      "id": "instagram", "category": "social", "country": "",
+      "names": {"en": ["Instagram"], "ar": ["انستقرام", "إنستغرام", "انستجرام"]},
+      "domain_tokens": ["instagram"],
+      "official_domains": ["instagram.com"]
+    },
+    {
+      "id": "whatsapp", "category": "social", "country": "", "role": "channel",
+      "names": {"en": ["WhatsApp"], "ar": ["واتساب", "واتس اب"]},
+      "domain_tokens": ["whatsapp"],
+      "official_domains": ["whatsapp.com", "whatsapp.net", "wa.me"]
+    },
+    {
+      "id": "linkedin", "category": "social", "country": "",
+      "names": {"en": ["LinkedIn"], "ar": ["لينكد إن"]},
+      "domain_tokens": ["linkedin"],
+      "official_domains": ["linkedin.com"]
+    }
+  ]
+}

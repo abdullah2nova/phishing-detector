@@ -1,46 +1,24 @@
-"""Small, local brand-domain reference used by deterministic URL rules.
+"""Brand-domain helpers kept for existing callers.
+
+The organisation data now lives in the engine's versioned dataset
+(``app/engine/data/brands.json``, read through ``app.engine.brands``) and
+registrable domains come from the Public Suffix List (``app.engine.psl``).
+The functions below keep their earlier signatures and meaning; the URL
+engine itself uses the richer checks in ``app.engine.urls``.
 
 This is not reputation intelligence and does not claim that an unlisted
-domain is safe. The deliberately limited map is isolated here so it can be
-reviewed, extended, or replaced without changing the analysis pipeline.
+domain is safe.
 """
 
 from __future__ import annotations
 
-BRAND_DOMAINS: dict[str, tuple[str, ...]] = {
-    "amazon": ("amazon.com", "amazon.co.uk", "amazon.de"),
-    "apple": ("apple.com", "icloud.com"),
-    "facebook": ("facebook.com", "meta.com"),
-    "google": ("google.com", "googleusercontent.com"),
-    "microsoft": ("microsoft.com", "microsoftonline.com", "live.com", "office.com"),
-    "netflix": ("netflix.com",),
-    "paypal": ("paypal.com", "paypalobjects.com"),
-    "chase": ("chase.com",),
-    "wellsfargo": ("wellsfargo.com",),
-    "irs": ("irs.gov",),
-    "usps": ("usps.com",),
-    "fedex": ("fedex.com",),
-    "ups": ("ups.com",),
-    "dhl": ("dhl.com",),
-    "linkedin": ("linkedin.com",),
-    "instagram": ("instagram.com",),
-    # Saudi Arabia and the Gulf: brands commonly impersonated in local
-    # delivery, banking and government-service scams.
-    "absher": ("absher.sa",),
-    "aramex": ("aramex.com",),
-    "smsa": ("smsaexpress.com",),
-    "stc": ("stc.com.sa",),
-    "alrajhibank": ("alrajhibank.com.sa",),
-    "emiratesnbd": ("emiratesnbd.com",),
-}
+from app.engine.brands import catalog
+from app.engine.psl import split_hostname
 
-# Second-level public suffixes under which the registrable domain has three
-# labels. A small, reviewed subset, not the Public Suffix List.
-MULTI_PART_SUFFIXES = frozenset((
-    "com.sa", "net.sa", "org.sa", "gov.sa", "edu.sa", "med.sa",
-    "co.ae", "gov.ae", "com.kw", "gov.kw", "com.qa", "gov.qa", "com.bh", "gov.bh", "com.om", "gov.om",
-    "com.eg", "gov.eg", "co.uk", "org.uk", "gov.uk", "ac.uk", "com.au",
-))
+# Brand id -> its official domains (brands with at least one listed domain).
+BRAND_DOMAINS: dict[str, tuple[str, ...]] = {
+    brand.id: brand.official_domains for brand in catalog().brands if brand.official_domains
+}
 
 
 def is_official_brand_domain(hostname: str, official_domains: tuple[str, ...]) -> bool:
@@ -49,17 +27,11 @@ def is_official_brand_domain(hostname: str, official_domains: tuple[str, ...]) -
 
 
 def registrable_domain(hostname: str) -> str:
-    """Return a best-effort registrable domain without a public-suffix DB.
+    """The registrable domain by the Public Suffix List ("stc.com.sa", not "com.sa").
 
-    The last two labels, or three under a known second-level suffix
-    ("stc.com.sa", not "com.sa").
+    A host that is itself a public suffix (or an IP address) is returned unchanged.
     """
-    labels = hostname.split(".")
-    if len(labels) < 2:
-        return hostname
-    if len(labels) >= 3 and ".".join(labels[-2:]) in MULTI_PART_SUFFIXES:
-        return ".".join(labels[-3:])
-    return ".".join(labels[-2:])
+    return split_hostname(hostname).registrable_domain or hostname
 
 
 def levenshtein_distance(left: str, right: str) -> int:
@@ -102,21 +74,15 @@ def detect_typosquatting(hostname: str) -> tuple[str, int] | None:
 
 
 def detect_brand_impersonation(hostname: str) -> str | None:
-    """Return a referenced brand token outside an official domain.
+    """Return the brand whose name appears in ``hostname`` outside its official domains.
 
     Matching complete labels and hyphen-separated tokens avoids treating
     unrelated names such as ``notpaypal.example`` as impersonation.
     """
-    for brand, official_domains in BRAND_DOMAINS.items():
-        if is_official_brand_domain(hostname, official_domains):
+    tokens = {token for label in hostname.split(".") for token in label.split("-") if token}
+    for brand in catalog().brands:
+        if not brand.official_domains or brand.is_official(hostname):
             continue
-        labels = hostname.split(".")
-        brand_tokens = {
-            token
-            for label in labels
-            for token in label.split("-")
-            if token
-        }
-        if brand in brand_tokens:
-            return brand
+        if tokens.intersection(brand.domain_tokens):
+            return brand.id
     return None
