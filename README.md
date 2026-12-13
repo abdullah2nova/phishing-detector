@@ -1,6 +1,50 @@
-# Phishing Guard: Explainable Phishing Detection
+<div align="center">
 
-A phishing and social-engineering detection platform: a Flask API that uses layered rule-based heuristics plus optional AI-powered semantic analysis, and a React + TypeScript analyst console (`frontend/`) for investigating messages and URLs, reviewing history, and reporting on trends. Backed by PostgreSQL, it adds accounts: server-side sessions, three roles, history that each user sees only for themselves, and an audit log.
+# Phishing Guard
+
+**Explainable phishing and social-engineering detection for messages and URLs, with first-class Arabic support.**
+
+[![CI](https://github.com/abdullah2nova/phishing-detector/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/abdullah2nova/phishing-detector/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/badge/release-1.0.0--rc.1-informational.svg)](CHANGELOG.md)
+[![Backend coverage](https://img.shields.io/badge/backend%20coverage-92%25-brightgreen.svg)](#testing)
+[![Tests](https://img.shields.io/badge/tests-601%20backend%20%C2%B7%20130%20frontend-brightgreen.svg)](#testing)
+<br>
+[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg?logo=python&logoColor=white)](requirements.txt)
+[![Flask](https://img.shields.io/badge/Flask-3.1-000000.svg?logo=flask&logoColor=white)](requirements.txt)
+[![React](https://img.shields.io/badge/React-19-61DAFB.svg?logo=react&logoColor=black)](frontend/package.json)
+[![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6.svg?logo=typescript&logoColor=white)](frontend/package.json)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-4169E1.svg?logo=postgresql&logoColor=white)](docs/DATABASE.md)
+
+[Overview](#overview) · [Screenshots](#screenshots) · [Architecture](#architecture) · [Quick start](#quick-start) · [API](#api-endpoints) · [Testing](#testing) · [Security](#security-considerations) · [Roadmap](#future-improvements) · [العربية](#نظرة-عامة-بالعربية)
+
+<img src="docs/images/dashboard.png" alt="Phishing Guard security overview dashboard" width="900">
+
+</div>
+
+## Overview
+
+Phishing Guard is a full-stack platform that screens messages and links for phishing and social engineering, and explains every verdict. A Flask API combines layered, offline rule-based heuristics with an optional AI second opinion; a React + TypeScript analyst console is used to investigate messages and URLs, review history and report on trends. With PostgreSQL it adds accounts, server-side sessions, three roles, per-user history enforced by row-level security, and an append-only audit log.
+
+| | |
+|---|---|
+| **Explainable by design** | Every score lists the indicators, matched evidence and points that produced it. No black-box verdicts. |
+| **Arabic-aware** | Detects social-engineering language in Modern Standard Arabic, Gulf dialect and Arabizi, recognises Saudi and Gulf brands, and ships a full right-to-left Arabic interface. |
+| **Safe by construction** | Submitted URLs are never fetched (no DNS, HTTP or redirects), untrusted text is rendered inert, and isolation is enforced inside the database as well as the application. |
+| **Production-minded** | Hash-pinned dependencies, unprivileged read-only containers, Prometheus metrics, encrypted backups with verified restores, load tests with fault injection, and CI that requires every test to run. |
+
+## Screenshots
+
+| Message analysis (Gulf-dialect sample) | URL scan (brand impersonation) |
+|---|---|
+| <img src="docs/images/message-analysis.png" alt="Message analysis result for a Gulf-dialect phishing sample, scored 90/100 with each detected tactic" width="440"> | <img src="docs/images/url-scanner.png" alt="URL scan result showing possible brand impersonation and credential terms, scored 65/100" width="440"> |
+
+<p align="center">
+  <img src="docs/images/dashboard-arabic-light.png" alt="Arabic right-to-left dashboard in the light theme" width="900"><br>
+  <sub>Arabic right-to-left interface, light theme. All figures are live results from the bundled synthetic samples.</sub>
+</p>
+
+## Quick start
 
 > **Quick start (Windows, two terminals)**
 > ```powershell
@@ -13,6 +57,8 @@ A phishing and social-engineering detection platform: a Flask API that uses laye
 > npm install
 > npm run dev
 > ```
+
+For Linux/macOS, PostgreSQL, Docker and the production-like stack, see [Installation](#installation), [Database (PostgreSQL)](#database-postgresql) and [Deployment](#deployment). A five-step guided demo is available at `/demo` in the console ([docs/DEMO.md](docs/DEMO.md)).
 
 ## Problem
 
@@ -31,20 +77,48 @@ Every score includes detailed reasoning, making verdicts transparent and auditab
 
 ## Features
 
-- ✅ **Explainable Detection** – Every score includes specific, human-readable reasons
-- ✅ **Layered Analysis** – Keyword, URL, pattern, and optional AI layers
-- ✅ **Brand Protection** – Detects brand impersonation and typosquatting
-- ✅ **Punycode Detection** – Identifies homograph attacks via internationalized domains
-- ✅ **Typosquatting** – Edit-distance matching against known brands
-- ✅ **Optional AI** – Calls Claude Haiku 4.5 when API key is configured; works perfectly without it
-- ✅ **RESTful API** – JSON-based message and URL analysis endpoints
-- ✅ **History Tracking** – Message analyses *and* URL scans, filterable by type, risk level, and text. Persistent in **PostgreSQL** when `DATABASE_URL` is set; in-memory otherwise (see [Database](#database-postgresql))
-- ✅ **Reporting Data** – `/api/stats` provides per-type breakdowns, a daily timeline, tactic and indicator counts
-- ✅ **Accounts and Access Control** – Registration, sign-in, password reset and email confirmation. Argon2id password hashing, server-side sessions in HttpOnly cookies with CSRF protection, roles `user` / `analyst` / `admin` with deny-by-default permissions, per-user history and an append-only audit log (see [Accounts and sign-in](#accounts-and-sign-in))
-- ✅ **Database-Enforced Isolation** – PostgreSQL row-level security repeats every ownership check inside the database, so a query that forgets its filter still returns only the caller's rows. The application connects as a restricted role that cannot delete history, change the schema or switch the policies off (see [docs/ROW_LEVEL_SECURITY.md](docs/ROW_LEVEL_SECURITY.md))
-- ✅ **Signed Database Identity** – Every identity the database trusts carries an HMAC signature bound to one connection and one transaction, and every account change goes through narrow database functions. Someone who steals the runtime role's password, or injects SQL outside a request, cannot claim to be another user, read other sessions, or change roles (see [docs/IDENTITY_TRUST.md](docs/IDENTITY_TRUST.md))
-- ✅ **Analyst Web Console** – Dashboard, Message Analyzer, URL Scanner, History, Threat Reports, Settings, plus sign-in, account and administration pages (see [Web console](#web-console))
-- ✅ **Production-Ready Architecture** – Clean separation of concerns, error handling, type hints
+- **Explainable Detection** – Every score includes specific, human-readable reasons
+- **Layered Analysis** – Keyword, URL, pattern, and optional AI layers
+- **Brand Protection** – Detects brand impersonation and typosquatting
+- **Punycode Detection** – Identifies homograph attacks via internationalized domains
+- **Typosquatting** – Edit-distance matching against known brands
+- **Optional AI** – Calls Claude Haiku 4.5 when API key is configured; works perfectly without it
+- **RESTful API** – JSON-based message and URL analysis endpoints
+- **History Tracking** – Message analyses *and* URL scans, filterable by type, risk level, and text. Persistent in **PostgreSQL** when `DATABASE_URL` is set; in-memory otherwise (see [Database](#database-postgresql))
+- **Reporting Data** – `/api/stats` provides per-type breakdowns, a daily timeline, tactic and indicator counts
+- **Accounts and Access Control** – Registration, sign-in, password reset and email confirmation. Argon2id password hashing, server-side sessions in HttpOnly cookies with CSRF protection, roles `user` / `analyst` / `admin` with deny-by-default permissions, per-user history and an append-only audit log (see [Accounts and sign-in](#accounts-and-sign-in))
+- **Database-Enforced Isolation** – PostgreSQL row-level security repeats every ownership check inside the database, so a query that forgets its filter still returns only the caller's rows. The application connects as a restricted role that cannot delete history, change the schema or switch the policies off (see [docs/ROW_LEVEL_SECURITY.md](docs/ROW_LEVEL_SECURITY.md))
+- **Signed Database Identity** – Every identity the database trusts carries an HMAC signature bound to one connection and one transaction, and every account change goes through narrow database functions. Someone who steals the runtime role's password, or injects SQL outside a request, cannot claim to be another user, read other sessions, or change roles (see [docs/IDENTITY_TRUST.md](docs/IDENTITY_TRUST.md))
+- **Analyst Web Console** – Dashboard, Message Analyzer, URL Scanner, History, Threat Reports, Settings, plus sign-in, account and administration pages (see [Web console](#web-console))
+- **Production-Ready Architecture** – Clean separation of concerns, error handling, type hints
+
+## Architecture
+
+```mermaid
+flowchart LR
+    user([Analyst browser])
+    subgraph console [Web console: React 19 + TypeScript]
+        ui[Dashboard · Analyzer · URL Scanner<br/>History · Reports · Admin]
+    end
+    subgraph api [Flask API: Gunicorn]
+        guard[Auth · CSRF · rate limits<br/>access policy on every route]
+        subgraph pipeline [Offline analysis pipeline]
+            kw[Keyword scoring]
+            url[URL intelligence<br/>brands · typosquatting · punycode]
+            pat[Social-engineering patterns<br/>English · Arabic · Gulf · Arabizi]
+        end
+        ai[Optional AI layer]
+    end
+    db[(PostgreSQL 17<br/>row-level security<br/>signed identity)]
+    llm[[Anthropic API<br/>only if a key is set]]
+
+    user -- HTTPS --> ui -- "/api (same origin)" --> guard
+    guard --> kw & url & pat
+    guard -.-> ai -.-> llm
+    guard -- "restricted runtime role" --> db
+```
+
+The overall score is the highest of the layer scores, and every layer reports the evidence behind its points. Component responsibilities, the request path, trust boundaries and scaling limits are documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## How It Works
 
@@ -599,21 +673,21 @@ npm run build
 ```
 
 **Test Coverage:**
-- ✅ URL extraction (scheme-based and bare domains)
-- ✅ URL scoring (IP addresses, length, hyphens, keywords, encoding, impersonation, typosquatting)
-- ✅ Keyword detection with word boundaries
-- ✅ Behavior pattern categorization
-- ✅ Recommendations generation
-- ✅ AI layer degradation (when key not set)
-- ✅ Overall score logic (max of layers)
-- ✅ HTTP routes (error handling, JSON shape, persistence)
-- ✅ Request hardening (size limits, rate limiting, CORS allow-list, dangerous URL schemes)
-- ✅ Unified history: URL scans recorded, filters, invalid-filter rejection, pagination, privacy flag
-- ✅ Statistics: original keys preserved, per-type breakdowns, UTC timeline, indicator counts
-- ✅ Edge cases (empty messages, malformed URLs, etc.)
-- ✅ Database configuration: PostgreSQL-only URLs, backend selection, production safeguards, TLS settings, no credentials in errors or logs
-- ✅ Database outage: analyses still succeed, history and stats return 503, readiness reports the outage (no server required)
-- ✅ PostgreSQL integration (real server):
+- URL extraction (scheme-based and bare domains)
+- URL scoring (IP addresses, length, hyphens, keywords, encoding, impersonation, typosquatting)
+- Keyword detection with word boundaries
+- Behavior pattern categorization
+- Recommendations generation
+- AI layer degradation (when key not set)
+- Overall score logic (max of layers)
+- HTTP routes (error handling, JSON shape, persistence)
+- Request hardening (size limits, rate limiting, CORS allow-list, dangerous URL schemes)
+- Unified history: URL scans recorded, filters, invalid-filter rejection, pagination, privacy flag
+- Statistics: original keys preserved, per-type breakdowns, UTC timeline, indicator counts
+- Edge cases (empty messages, malformed URLs, etc.)
+- Database configuration: PostgreSQL-only URLs, backend selection, production safeguards, TLS settings, no credentials in errors or logs
+- Database outage: analyses still succeed, history and stats return 503, readiness reports the outage (no server required)
+- PostgreSQL integration (real server):
   - the full history/stats contract suite re-run against PostgreSQL
   - persistence across restarts, and byte-identical history responses
   - stats parity with the in-memory store
@@ -621,8 +695,8 @@ npm run build
   - atomic rollback, CHECK constraints and cascades
   - retention purge and CLI, slow-query logging without parameters
   - migration drift, idempotence, guarded downgrade and round trip
-- ✅ Identity, no server needed: password policy and Argon2id rehash, token and CSRF helpers, the exact permission matrix, an access policy on every route, production configuration refusals
-- ✅ Identity against real PostgreSQL:
+- Identity, no server needed: password policy and Argon2id rehash, token and CSRF helpers, the exact permission matrix, an access policy on every route, production configuration refusals
+- Identity against real PostgreSQL:
   - registration, sign-in, lockout and enumeration resistance
   - session expiry, rotation and revocation; CSRF
   - password reset and email confirmation links
@@ -631,7 +705,7 @@ npm run build
   - migration 0002: existing data kept, runtime-role grants, guarded downgrade
   - the history store's ownership contract: no default owner, validated scopes, no modify or delete path
   - concurrent requests: single-use reset links, lockout counting, administrators demoting each other, role changes, session revocation, duplicate registration
-- ✅ Row-level security, as the real runtime role (never the owner or a superuser):
+- Row-level security, as the real runtime role (never the owner or a superuser):
   - identity isolation: users, analysts and administrators see exactly what their role allows; revoked, expired, forged and suspended identities see nothing
   - direct SQL attacks: unfiltered queries, forged and malformed settings, owner-only modes, `COPY`, planner statistics, UPDATE, DELETE and TRUNCATE attempts
   - role separation: analysts get counts and no content; a demotion counts at the very next statement
@@ -639,7 +713,7 @@ npm run build
   - pooling and concurrency: the identity ends with each transaction, nothing crosses between requests or threads sharing a small pool
   - migration 0003: every row and owner kept, reversible, refuses to drop unknown objects
   - mutation-checked: seven deliberate weakenings of the policies, the identity check, the grants and the context hook each made the suite fail
-- ✅ Identity trust, as the real runtime role with a stolen password:
+- Identity trust, as the real runtime role with a stolen password:
   - forged, replayed, re-bound and unsigned identities see nothing; a signature from one transaction or connection fails in the next
   - no direct write on accounts, sessions, tokens or settings; no read of password hashes; no way to create functions or grant itself rights
   - every account function refuses a missing or wrong capability, and the administrator functions keep the last-admin and self-change rules in the database
@@ -647,9 +721,9 @@ npm run build
   - key management: install, rotate, retire, refuse to retire the last key; a wrong or missing key fails closed
   - migration 0004: rows and sessions kept, functions owned and pinned, the downgrade refuses while keys are installed
   - mutation-checked: ten deliberate weakenings of the signature check, the bindings, the grants, the session and status re-checks and the capability checks each made the suite fail
-- ✅ Frontend: API client error and timeout handling, inert rendering of untrusted content, page flows against mocked API responses, sign-in flows and route guards, session cookie and CSRF header handling, account and administration pages
+- Frontend: API client error and timeout handling, inert rendering of untrusted content, page flows against mocked API responses, sign-in flows and route guards, session cookie and CSRF header handling, account and administration pages
 
-Current: **472 backend tests**: 234 run everywhere, plus 238 PostgreSQL integration tests (history, accounts, authorization, data isolation, concurrency, migrations, row-level security, identity trust) that are skipped unless `TEST_DATABASE_URL` is set. The 45 row-level security tests and 31 of the 38 identity trust tests also need `TEST_RUNTIME_DATABASE_URL`. There are also **107 frontend tests** (`npm test`). All pass locally and in CI, where the PostgreSQL tests are required to run.
+Current (measured 2026-12-13 on the release candidate): **601 backend tests** and **130 frontend tests**, all passing. 270 of the backend tests are PostgreSQL integration tests (history, accounts, authorization, data isolation, concurrency, migrations, row-level security, identity trust) that are skipped unless `TEST_DATABASE_URL` is set; the row-level security and most identity trust tests also need `TEST_RUNTIME_DATABASE_URL`. Backend line coverage is **92%** with PostgreSQL and 72% without it. CI requires the PostgreSQL tests to run.
 
 ## Example Results
 
@@ -686,7 +760,8 @@ Recommendations:
 
 ## Limitations
 
-⚠️ **This is a heuristic screening tool, not a guarantee.**
+> [!IMPORTANT]
+> **This is a heuristic screening tool, not a guarantee.**
 
 - **Keyword-based**: Cannot understand nuance or context. Legitimate marketing emails may trigger false positives.
 - **English and Arabic lexicons only**: The message rules cover English, Modern Standard Arabic, Gulf dialect and common Arabizi spellings with hand-written lexicons. Other dialects and languages are analysed only through those terms, and Arabic morphology is approximated (attached prefixes and suffixes, ta-marbuta forms), not fully parsed.
@@ -739,40 +814,57 @@ Recommendations:
 
 ## Security Considerations
 
-- ✅ No API keys or secrets committed to repository (configured via environment variables)
-- ✅ .gitignore excludes virtual environment, caches, and environment files
-- ✅ URL parsing uses standard library `urllib.parse` with safe fallbacks
-- ✅ Input validation on all route endpoints
-- ✅ Comprehensive error handling with consistent JSON responses
-- ✅ All SQL uses bound parameters (SQLAlchemy); search input is LIKE-escaped and matched literally
-- ✅ Least-privilege database roles: migrations and account commands use a separate owner role. The runtime role cannot TRUNCATE or change the schema, cannot UPDATE analysis records, cannot write to accounts, sessions, tokens or settings except through signed database functions, cannot read password hashes, and cannot delete accounts, settings or audit events
-- ✅ Passwords hashed with Argon2id. Session, reset and verification tokens are stored only as SHA-256 hashes. Sign-in errors are generic, with per-account lockout and per-IP limits. Threat model and residual risks: [docs/SECURITY.md](docs/SECURITY.md)
-- ✅ Every route declares an access policy, and routes without one are refused. Cross-user reads by administrators are audited
-- ✅ Security headers on every response, including a restrictive Content-Security-Policy and `Cache-Control: no-store` on the API
-- ✅ Database URLs, credentials, SQL and driver errors never appear in API responses; logs carry only `host:port/db` and error types, never parameters
-- ✅ Analysis never dereferences submitted URLs (no DNS/HTTP/redirects), so there is no SSRF path
-- ⚠️ History keeps **full message text** (in process memory, or in PostgreSQL when configured) when `STORE_ANALYSIS_HISTORY` is on (the development default). With sign-in enabled, each user sees only their own analyses. Without sign-in, history is unauthenticated: production refuses `ENABLE_HISTORY_ENDPOINTS` in that mode, and on any other shared deployment it should stay `false`. Database backups contain the same personal data.
-- ✅ Containers run as unprivileged users on read-only root filesystems with all capabilities dropped; images are pinned by digest and dependencies by hash. The production-like database accepts TLS connections only and the API verifies its certificate (`verify-full`)
-- ✅ CI scans the full Git history for secrets and audits Python and npm dependencies on every push
-- ⚠️ With PostgreSQL, rate limits and the AI budget are shared by every process and instance (migration 0005); without a database they are per process. IP-level limits key on the client address (IPv6 per /64): behind a reverse proxy, set `TRUSTED_PROXY_COUNT` to the number of proxies so the real client address is used. The bundled nginx adds a per-IP baseline in front of the API.
+- No API keys or secrets committed to repository (configured via environment variables)
+- .gitignore excludes virtual environment, caches, and environment files
+- URL parsing uses standard library `urllib.parse` with safe fallbacks
+- Input validation on all route endpoints
+- Comprehensive error handling with consistent JSON responses
+- All SQL uses bound parameters (SQLAlchemy); search input is LIKE-escaped and matched literally
+- Least-privilege database roles: migrations and account commands use a separate owner role. The runtime role cannot TRUNCATE or change the schema, cannot UPDATE analysis records, cannot write to accounts, sessions, tokens or settings except through signed database functions, cannot read password hashes, and cannot delete accounts, settings or audit events
+- Passwords hashed with Argon2id. Session, reset and verification tokens are stored only as SHA-256 hashes. Sign-in errors are generic, with per-account lockout and per-IP limits. Threat model and residual risks: [docs/SECURITY.md](docs/SECURITY.md)
+- Every route declares an access policy, and routes without one are refused. Cross-user reads by administrators are audited
+- Security headers on every response, including a restrictive Content-Security-Policy and `Cache-Control: no-store` on the API
+- Database URLs, credentials, SQL and driver errors never appear in API responses; logs carry only `host:port/db` and error types, never parameters
+- Analysis never dereferences submitted URLs (no DNS/HTTP/redirects), so there is no SSRF path
+- **Residual risk:** History keeps **full message text** (in process memory, or in PostgreSQL when configured) when `STORE_ANALYSIS_HISTORY` is on (the development default). With sign-in enabled, each user sees only their own analyses. Without sign-in, history is unauthenticated: production refuses `ENABLE_HISTORY_ENDPOINTS` in that mode, and on any other shared deployment it should stay `false`. Database backups contain the same personal data.
+- Containers run as unprivileged users on read-only root filesystems with all capabilities dropped; images are pinned by digest and dependencies by hash. The production-like database accepts TLS connections only and the API verifies its certificate (`verify-full`)
+- CI scans the full Git history for secrets and audits Python and npm dependencies on every push
+- **Residual risk:** With PostgreSQL, rate limits and the AI budget are shared by every process and instance (migration 0005); without a database they are per process. IP-level limits key on the client address (IPv6 per /64): behind a reverse proxy, set `TRUSTED_PROXY_COUNT` to the number of proxies so the real client address is used. The bundled nginx adds a per-IP baseline in front of the API.
 
 ## Contributing
 
-This is a portfolio project. If you're interested in using or extending it:
+Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) for the development workflow, commit conventions and the checks a pull request must pass, and report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). Release history is in [CHANGELOG.md](CHANGELOG.md).
 
-1. Fork the repository
-2. Create a feature branch
-3. Add tests for new functionality
-4. Ensure all tests pass
-5. Submit a pull request
+## نظرة عامة بالعربية
+
+<div dir="rtl">
+
+**Phishing Guard** منصة متكاملة لكشف رسائل التصيّد الاحتيالي والروابط المشبوهة والهندسة الاجتماعية، مع شرح واضح لكل نتيجة.
+
+**ماذا يقدّم:**
+
+- **تحليل قابل للتفسير:** كل درجة خطورة مصحوبة بالمؤشرات والأدلة والنقاط التي أنتجتها، بدون نتائج غامضة.
+- **دعم حقيقي للعربية:** يكتشف أساليب الهندسة الاجتماعية بالفصحى واللهجة الخليجية والعربيزي، ويتعرّف على العلامات التجارية السعودية والخليجية (أبشر، الراجحي، STC، أرامكس، سمسا وغيرها)، مع واجهة عربية كاملة من اليمين لليسار.
+- **فحص الروابط دون زيارتها:** لا يُجري أي طلب أو استعلام DNS للرابط المفحوص، ويكشف انتحال العلامات التجارية والأخطاء الإملائية المتعمّدة في النطاقات وهجمات Punycode.
+- **طبقة ذكاء اصطناعي اختيارية:** رأي ثانٍ عبر Claude عند ضبط المفتاح، والنظام يعمل بالكامل بدونه.
+- **أمان على مستوى قاعدة البيانات:** حسابات وأدوار (مستخدم، محلّل، مسؤول)، وعزل بيانات كل مستخدم عبر Row-Level Security في PostgreSQL، وهوية موقّعة، وسجل تدقيق لا يُعدَّل.
+- **جاهزية للإنتاج:** حاويات Docker بصلاحيات مقيّدة، ومقاييس Prometheus، ونسخ احتياطية مشفّرة مع اختبار الاستعادة، واختبارات حمل، وتكامل مستمر يشغّل أكثر من 700 اختبار.
+
+**التقنيات:** Python و Flask للخادم، و React و TypeScript و Vite للواجهة، و PostgreSQL لقاعدة البيانات، و Pytest و Vitest للاختبارات.
+
+**التشغيل السريع:** راجع قسم [Quick start](#quick-start) أعلاه، ثم افتح `http://localhost:5173` واختر اللغة العربية من الإعدادات، أو جرّب العرض التوضيحي الموجّه من صفحة `/demo`.
+
+**حدود النظام:** أداة فحص أولي تعتمد على قواعد مكتوبة يدوياً، وليست ضماناً. نتائجها مؤشرات خطورة وليست تأكيداً، ولا تُغني عن التحقق من الجهة الرسمية عبر قناة موثوقة.
+
+</div>
 
 ## License
 
-MIT License – see LICENSE file
+Released under the [MIT License](LICENSE).
 
 ## Author
 
-Created as a Computer Science portfolio project demonstrating:
+Built by [@abdullah2nova](https://github.com/abdullah2nova) as a Computer Science project demonstrating:
 - Clean code and architecture
 - Test-driven development
 - Explainability in security systems
