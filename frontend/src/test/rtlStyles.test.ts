@@ -21,6 +21,13 @@ function rules(css: string): Rule[] {
 
 const ALL_RULES = Object.values(STYLES).flatMap(rules)
 
+describe('signal rows', () => {
+  it('keep the severity badge at its own height instead of stretching it to the row', () => {
+    const rule = ALL_RULES.find((candidate) => candidate.selector === '.signal > .badge')
+    expect(rule?.body).toMatch(/align-self\s*:\s*start/)
+  })
+})
+
 describe('right-to-left stylesheet rules', () => {
   it('reads the stylesheets', () => {
     expect(Object.keys(STYLES).length).toBeGreaterThan(0)

@@ -723,6 +723,11 @@
   background: var(--surface-2);
 }
 
+/* A grid item stretches to the row height; the severity badge keeps its pill shape. */
+.signal > .badge {
+  align-self: start;
+}
+
 .signal__title {
   font-weight: 600;
 }
