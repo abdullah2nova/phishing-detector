@@ -501,15 +501,18 @@ The `frontend/` app is a React 19 + TypeScript + Vite single-page application. E
 |---|---|---|
 | Dashboard | `/` | `/api/stats`, `/api/history` |
 | Threat Reports | `/reports` | `/api/stats?days=7…90` (plus JSON export) |
-| Message Analyzer | `/analyze` | `POST /api/analyze` |
-| URL Scanner | `/scan` | `POST /api/url-check`, recent scans from `/api/history?type=url` |
+| Message Analyzer | `/analyze` | `POST /api/analyze`; synthetic samples from `/api/samples` |
+| URL Scanner | `/scan` | `POST /api/url-check`, recent scans from `/api/history?type=url`; synthetic samples from `/api/samples` |
+| Guided demo | `/demo` | Five samples from `/api/samples`, each analysed live through `/api/analyze` or `/api/url-check` ([docs/DEMO.md](docs/DEMO.md)) |
 | Analysis History | `/history` | `/api/history` (filters are kept in the URL, so views can be shared) |
-| Settings | `/settings` | Local display preferences, backend status from `/health` and `/api/stats`, sign-in status; registration on/off for administrators |
+| Settings | `/settings` | Local display preferences (language, theme, time zone, page size, refresh), backend status from `/health` and `/api/stats`, sign-in status; registration on/off for administrators |
 | Sign in · Register | `/login`, `/register` | `/api/auth/login`, `/api/auth/register` |
 | Password recovery · Email confirmation | `/forgot-password`, `/reset-password`, `/verify-email` | `/api/auth/*`. Links carry their token after `#`, which browsers never send to a server; the console removes it from the address bar |
 | Profile · Password & security · Sessions | `/account`, `/account/security`, `/account/sessions` | `/api/account/*` |
 | User Management | `/admin/users` | `/api/admin/users` (administrators) |
 | Audit Log | `/admin/audit` | `/api/admin/audit` (administrators) |
+
+**Languages and themes.** The console is available in English (left to right) and Arabic (right to left), chosen in Settings; the default follows the browser language. Analysis results are explained in the chosen language from the backend's stable codes; analysed text, URLs, matched terms and AI output are always shown as received. The administrator pages (user management, audit log, access control) are English-only. Dark, light and system themes are available.
 
 The identity pages appear only when sign-in is enabled. Each navigation item and action is shown only to roles that can use it. That is a convenience: the server checks every permission again.
 
@@ -572,6 +575,8 @@ publicly yet; see the open items before a launch.
 **Continuous integration** ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on every push and pull request: the backend suite against PostgreSQL 17 (no skips allowed), migration checks, `pip-audit`, the frontend tests, type check, lint, build and `npm audit`, a gitleaks scan of the full history, hadolint, both image builds, a smoke test of the production-like stack, a backup and restore rehearsal, and short load tests with fault injection against a fake AI provider. It deploys nothing and needs no repository secrets. Longer benchmarks run only by hand ([.github/workflows/benchmark.yml](.github/workflows/benchmark.yml)).
 
 ## Testing
+
+The latest recorded validation run (suites, demo journey, security checks, what was not verified) is in [docs/MVP_VALIDATION.md](docs/MVP_VALIDATION.md).
 
 Run the full test suite:
 
@@ -690,6 +695,8 @@ Recommendations:
 - **Simple domain extraction**: Last two labels, or three under a short reviewed list of second-level suffixes (`.com.sa`, `.gov.sa`, `.co.uk`, Gulf `com.*`/`gov.*`); not the Public Suffix List.
 - **Small brand list**: Impersonation and typosquatting checks know only the brands in `app/services/brand_intelligence.py` (global brands plus Absher, Aramex, SMSA, STC, Al Rajhi Bank and Emirates NBD).
 - **No sender verification**: Cannot verify DKIM, SPF, DMARC, or other authentication.
+- **Measured on a small synthetic set only**: The figures in [docs/ARABIC_DETECTION.md](docs/ARABIC_DETECTION.md) come from 58 synthetic messages written for this project. They do not measure real-world accuracy or dialect coverage.
+- **Interface translation**: The Arabic interface text was written by the developers and has not been reviewed by a professional translator. The administrator pages are English-only.
 - **Cannot defeat all tricks**: Won't catch encoded payloads, image-based content, or sophisticated social engineering.
 
 **Recommended Use:**

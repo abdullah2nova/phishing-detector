@@ -101,8 +101,8 @@ wsgi.py ─► app.create_app()                  app/__init__.py
             ├─ auth: sessions, CSRF, endpoint policies             app/auth/
             ├─ ProxyFix when TRUSTED_PROXY_COUNT > 0
             ├─ blueprints                                          app/routes/
-            │    health, analyze, url-check, history, stats, auth,
-            │    account and admin (only with accounts enabled)
+            │    health, analyze, url-check, history, stats, samples,
+            │    auth, account and admin (only with accounts enabled)
             ├─ error handlers: JSON errors, no stack traces to clients
             └─ CLI: flask db …, flask users …, flask auth …, flask history …
 ```
@@ -114,8 +114,17 @@ Analysis services (`app/services/`):
 | `url_analyzer.py` | extracts URLs from text in linear time (capped at 100 per message); typosquatting checks |
 | `url_intelligence.py` | URL structure signals: IP hosts, encodings, suspicious TLDs, lookalikes; parses, never fetches |
 | `brand_intelligence.py` | brand impersonation signals |
-| `phishing_analyzer.py` | message signals (urgency, credential requests, …) |
+| `phishing_analyzer.py` | message signals in English, Modern Standard Arabic, Gulf dialect and Arabizi: normalisation, seven tactic categories, language detection, recommendation codes ([ARABIC_DETECTION.md](ARABIC_DETECTION.md)) |
 | `threat_classifier.py` | combines signals into a risk score and level; optional AI layer with budget and input caps |
+
+`app/demo/` holds the synthetic demo and evaluation dataset. `GET /api/samples`
+returns its demo samples as text only (same permission as analysis); a sample
+is analysed only through the ordinary endpoints, so the demo has no path around
+authentication, rate limits or the AI budget ([DEMO.md](DEMO.md)).
+
+The console (`frontend/`) explains results in English or Arabic from the
+stable codes in each result (categories, recommendations, evidence
+assessment) and never translates analysed content; see `frontend/README.md`.
 
 No analysis step resolves DNS, follows a redirect or fetches a URL: the
 tests patch the socket layer to fail and the analysis still succeeds. Server

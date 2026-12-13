@@ -23,7 +23,10 @@ Copy `.env.example` to `.env.local` (git-ignored) to override:
 
 ```
 src/
-  app/          App root + routes; PreferencesProvider (localStorage, validated); ApiStatusProvider (/health polling)
+  app/          App root + routes; PreferencesProvider (localStorage, validated; language and theme set <html lang dir data-theme>);
+                ApiStatusProvider (/health polling); SamplesProvider (synthetic samples from /api/samples, loaded on first use)
+  i18n/         i18n.ts (t, msg, countLabel), ar.ts (Arabic dictionary), analysisText.ts (result text by backend code),
+                backendText.ts (fixed backend strings the interface translates)
   pages/        One component per route; composes data hooks + components
   components/
     layout/     AppShell, Sidebar, connection indicator
@@ -31,6 +34,7 @@ src/
     charts/     Hand-built SVG/HTML charts (timeline, segmented risk bar, bar list)
     analysis/   Result views shared by Analyzer, Scanner and History
     history/    History table/detail
+    demo/       Sample picker and labels, guided demo steps
   services/api/ client.ts (fetch wrapper: timeout, abort, request ID, error envelope); endpoints.ts; errors.ts (ApiError)
   hooks/        useApiQuery (keyed, abortable, optional polling), useApiMutation, useDebouncedValue
   types/api.ts  Types mirroring the Flask serializers. Update them when the backend contract changes.
@@ -43,6 +47,8 @@ src/
 
 - **No fake data.** Pages render API data only. When a metric isn't available, show an explicit unavailable or empty state instead of a placeholder number.
 - **Untrusted content** (messages, URLs, evidence, AI text) is rendered as React text only. Never use `dangerouslySetInnerHTML`, and never render an analyzed URL as `<a href>`. Use `UntrustedText` and `UrlText`.
+- **Translate every interface string.** Wrap it in `t('English text')` where it is shown, or `msg('English text')` where a table defines it, and add the Arabic entry to `src/i18n/ar.ts`. `src/test/i18n.test.ts` fails on a missing entry or a lost `{placeholder}`. Counts go through `countLabel`. Use logical CSS properties (`margin-inline-start`, `inset-inline-end`, `text-align: start`) so right-to-left layouts work. Never translate untrusted content.
+- **Samples are labelled, results are live.** A synthetic sample's label is what the text was written to represent; never show it as a result, and never analyse a sample except through the normal endpoints.
 - **Never claim safety.** LOW means "no strong indicators" and is styled blue, not green. Pair every risk color with a text label and an icon.
 - **All API calls go through `services/api`.** Components never call `fetch` directly.
 - **Charts:** every chart has a legend or a single-series title, keyboard/hover detail, and a text or table alternative. The risk colors in `tokens.css` passed the CVD/contrast palette validator against the `#111a2b` surface; re-validate them if you change surfaces or colors.
