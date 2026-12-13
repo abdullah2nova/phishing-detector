@@ -28,7 +28,6 @@ ARABIC_PREFIXES: frozenset[str] = frozenset(({
 ARABIC_SUFFIXES: frozenset[str] = frozenset((
     "ها", "هم", "هن", "كم", "كن", "نا",
     "ات", "ين", "ون", "ان", "ك", "ه", "ي",
-    "هالك",  # Gulf "ـهالك" is rare; kept harmlessly short list otherwise
     "لي", "لك", "لنا",  # Gulf/Levantine attached "to me/you/us" (ارسلّي, دزلي)
 ))
 _MAX_PREFIX = max(map(len, ARABIC_PREFIXES))
