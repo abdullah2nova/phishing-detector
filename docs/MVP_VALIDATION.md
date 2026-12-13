@@ -52,14 +52,32 @@ These are the results of one run with the current rules, not a fixed expectation
 | Translation completeness | `src/test/i18n.test.ts` (every interface string has an Arabic entry with the same placeholders); `tests/test_frontend_translations.py` (every URL signal text is known to the interface) |
 | Demo steps match the data | `tests/test_demo_dataset.py`: every guided-demo step names a served sample of the right kind |
 
-## 4. Not verified here
+## 4. Real-browser QA (2026-12-14)
 
-- **In a real browser.** Layout, right-to-left rendering, both themes, responsive breakpoints and the absence of console errors were tested in jsdom (component tests) only. No visual or real-browser check was run for this report. Check `/demo`, `/analyze` and `/settings` in Arabic and English, and in light and dark themes, before presenting.
-- **Screen readers.** Accessible names, roles and live regions are covered by tests. The interface was not tried with an actual screen reader.
+Run in headless Microsoft Edge 159 (Chromium) on Windows 10, driven over the DevTools protocol with real mouse and keyboard events, against the Vite dev server and the production build (`vite preview`), with the Flask backend in development mode (memory history, no AI key).
+
+| Area | What was checked | Result |
+|---|---|---|
+| Language × theme | `/demo`, `/analyze`, `/settings` in English/Arabic × dark/light, at 1366×900 and at 390×844 (phone emulation) — 24 page loads | `lang`, `dir` and theme correct on every load; no horizontal overflow, off-screen, clipped or overlapping controls, unnamed controls or text below WCAG contrast ratios; screenshots reviewed |
+| Guided demo | All five steps run live in each of the four combinations | Every step returned a live result, focus moved to it, and the closing notice appeared |
+| Analyzer | Sample chosen with the keyboard, analysed with the mouse, both languages | Sample loaded (169 characters), result shown with score and explanations |
+| Persistence | Language and theme changed in Settings by click, then reload | Kept after reload; switching back to English/dark works |
+| Phone navigation | Menu drawer in English and Arabic | Opens from the reading-start edge (left/right), closes on Escape, on backdrop click and after following a link |
+| Keyboard | Tab through `/analyze`; skip link | Logical order, visible focus indicator on every stop; the skip link (top-left/top-right) moves focus to the content. Focus moves to the content on page load by design |
+| Accessibility tree | Landmarks, headings, names on the three routes, both languages | One `h1` per page, main/navigation/complementary landmarks, named radio groups, no unnamed controls |
+| Links | Every internal link on the three pages and the sidebar | All resolve to a page; none to the not-found page |
+| Console | Dev server and production build | No errors or warnings. The dev server logs only Vite and React DevTools notices; the production build logs nothing. No failed requests, no exceptions |
+
+Defects found and fixed: the select caret overlapped the option text in Arabic (`0eafd62`); the "Info" signal severity was not translated (`74ed365`); severity badges stretched to the height of their row (`6929fd9`). Each has a regression test.
+
+## 5. Not verified here
+
+- **Screen readers.** Accessible names, roles and live regions are covered by tests and the browser accessibility tree was inspected. The interface was not tried with an actual screen reader (NVDA, JAWS, VoiceOver or TalkBack).
+- **Other browsers and real devices.** Only Chromium (Edge) was used; Firefox and Safari were not tested. Phone layout was checked by device emulation, not on a physical phone.
 - **Not run locally:** the Docker image builds and smoke tests, gitleaks and pip-audit (not installed locally). CI runs all of them on every push to `development`.
 - **Arabic interface text** has not been reviewed by a professional translator.
 
-## 5. Known limitations
+## 6. Known limitations
 
 - Detection is rule-based. On the synthetic set it misses `msg-ar-gulf-otp-wrong-number` and flags 5 of 24 legitimate messages, including both one-time-code notices ([ARABIC_DETECTION.md](ARABIC_DETECTION.md)). Nothing here measures real-world accuracy.
 - The administrator pages (user management, audit log, access control) are English-only.
