@@ -1,5 +1,6 @@
 import { assessmentStatement, CONFIDENCE_TEXT, urlExplanation, urlRecommendation } from '../../i18n/analysisText'
 import { useI18n } from '../../i18n/i18n'
+import { brandRelationText } from '../../i18n/intelText'
 import type { Assessment, UrlFinding } from '../../types/api'
 import { formatNumber } from '../../utils/format'
 import { Notice } from '../ui/Notice'
@@ -22,11 +23,29 @@ export function UrlFindingDetails({
   const context = finding.signals.filter((signal) => signal.weight <= 0)
   const features = finding.features
   const yesNo = (value: boolean) => (value ? t('Yes') : t('No'))
+  const domain = finding.domain
+  const relation = finding.brand_relation
+  const embedded = finding.embedded_urls ?? []
+
+  const domainRows: [string, string, boolean][] = domain
+    ? [
+        [t('Registrable domain'), domain.registrable_domain ?? '—', true],
+        [t('Public suffix'), domain.public_suffix || '—', true],
+        [t('Subdomains'), domain.subdomains.length ? domain.subdomains.join('.') : t('None'), true],
+        [t('Scheme'), domain.scheme || '—', false],
+        ...(domain.unicode_hostname && domain.unicode_hostname !== domain.hostname
+          ? ([[t('Hostname as displayed'), domain.unicode_hostname, true]] as [string, string, boolean][])
+          : []),
+        ...(relation ? ([[t('Listed organisation'), brandRelationText(relation, t, i18n.lang), false]] as [string, string, boolean][]) : []),
+        ...(embedded.length ? ([[t('Links carried inside'), embedded.join(' '), true]] as [string, string, boolean][]) : []),
+      ]
+    : []
 
   const featureRows: [string, string, boolean][] = features
     ? [
         [t('Normalized URL'), finding.normalized_url ?? '—', true],
         [t('Hostname'), finding.hostname, true],
+        ...domainRows,
         [t('Top-level domain'), features.tld ?? '—', false],
         [t('IP-address host'), features.ip_address_type ?? t('No'), false],
         [t('Subdomain depth'), formatNumber(features.subdomain_depth), false],
@@ -80,6 +99,7 @@ export function UrlFindingDetails({
         <ScorePanel score={finding.score} level={finding.level} label={t('URL risk score')} />
       )}
 
+      {relation && relation.status !== 'none' && <p className="subtle">{brandRelationText(relation, t, i18n.lang)}</p>}
       <p>{urlExplanation(finding, i18n)}</p>
       <Notice tone={finding.classification === 'PHISHING' ? 'danger' : finding.classification === 'SUSPICIOUS' ? 'warning' : 'neutral'}>
         <strong>{t('Recommendation.')}</strong> {urlRecommendation(finding, t)}

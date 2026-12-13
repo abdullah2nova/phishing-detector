@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { PREFERENCES_STORAGE_KEY } from '../app/preferences'
 import { signedOutSession } from './authFixtures'
-import { messageAnalysis, statsFixture } from './fixtures'
+import { intelligenceMessage, messageAnalysis, statsFixture } from './fixtures'
 import { errorResponse, jsonResponse, mockApi, SAMPLES_RESPONSE } from './http'
 import { renderApp } from './render'
 
@@ -74,6 +74,26 @@ describe('language and direction', () => {
     expect(screen.getByText('لا تشارك أبدًا كلمات المرور أو الرموز السرية أو رموز التحقق لمرة واحدة.')).toBeInTheDocument()
     // Matched terms come from the analyzed text and are shown as received.
     expect(screen.getAllByText('فورا').length).toBeGreaterThan(0)
+  })
+})
+
+describe('Arabic evidence assessment', () => {
+  it('shows the engine statement, findings and advice in Arabic', async () => {
+    storePreferences({ language: 'ar' })
+    mockApi({ '/api/analyze': () => jsonResponse(intelligenceMessage) })
+    renderApp('/analyze')
+    await userEvent.type(screen.getByLabelText('محتوى الرسالة'), 'رسالة تجريبية')
+    await userEvent.click(screen.getByRole('button', { name: 'تحليل الرسالة' }))
+    expect(await screen.findByText('تقييم الأدلة')).toBeInTheDocument()
+    expect(screen.getAllByText('خطورة حرجة').length).toBeGreaterThan(0)
+    expect(screen.getByText(/وليست تأكيدًا أن الرسالة خبيثة/)).toBeInTheDocument()
+    expect(screen.getByText('الرابط يقلّد الجهة المذكورة')).toBeInTheDocument()
+    expect(screen.getByText('يقلّد الجهة التي تتحدث الرسالة باسمها')).toBeInTheDocument()
+    expect(
+      screen.getByText('لا ترسل ولا تكتب أي رمز أو كلمة مرور أو بيانات بطاقة. لا يطلبها أي بنك أو جهة رسمية عبر الرسائل أو الهاتف.'),
+    ).toBeInTheDocument()
+    // The exact evidence is shown as received, not translated.
+    expect(screen.getByText('Al Rajhi Bank → example.com')).toBeInTheDocument()
   })
 })
 

@@ -7,6 +7,7 @@ import {
   recommendationsOf,
 } from '../../i18n/analysisText'
 import { countLabel, useI18n } from '../../i18n/i18n'
+import { INTEL_LEVEL, pick } from '../../i18n/intelText'
 import type { MessageAnalysis } from '../../types/api'
 import { formatNumber } from '../../utils/format'
 import { riskMeta } from '../../utils/risk'
@@ -17,6 +18,7 @@ import { ScorePanel } from '../ui/ScoreMeter'
 import { Timestamp } from '../ui/Timestamp'
 import { UntrustedText } from '../ui/UntrustedText'
 import { AiFindingPanel } from './AiFindingPanel'
+import { IntelligencePanel } from './IntelligencePanel'
 import { UrlFindingDetails } from './UrlFindingDetails'
 
 interface MessageAnalysisDetailsProps {
@@ -48,7 +50,11 @@ export function MessageAnalysisDetails({ result, showMessage = false }: MessageA
   const urlMax = result.urls.reduce((max, finding) => Math.max(max, finding.score), 0)
   const keywordDisplay = Math.min(100, result.keyword.score)
   const aiUsable = result.ai !== null && !result.ai.error
-  const recommendations = recommendationsOf(result, t)
+  const intel = result.intelligence ?? null
+  const recommendations =
+    intel && intel.recommendations.length > 0
+      ? intel.recommendations.map((item) => pick(item, i18n.lang))
+      : recommendationsOf(result, t)
 
   return (
     <div className="stack">
@@ -83,22 +89,34 @@ export function MessageAnalysisDetails({ result, showMessage = false }: MessageA
                 <dd>
                   {result.assessment.confidence
                     ? t('{level} (from the AI model)', { level: t(result.assessment.confidence) })
-                    : t('Not reported: the rule layers produce no calibrated confidence')}
+                    : intel
+                      ? t('{level} ({score} of 100): how much evidence there is, not a probability', {
+                          level: t(intel.confidence.level),
+                          score: formatNumber(intel.confidence.score),
+                        })
+                      : t('Not reported: the rule layers produce no calibrated confidence')}
                 </dd>
               </>
             )}
           </dl>
         )}
-        {result.assessment && (
+        {(intel || result.assessment) && (
           <p className="subtle" style={{ fontSize: 'var(--fs-sm)' }}>
-            {assessmentStatement(result.assessment, t)}
+            {intel ? pick(intel.statement, i18n.lang) : result.assessment && assessmentStatement(result.assessment, t)}
           </p>
         )}
       </section>
 
       <section aria-label={t('Score by analysis layer')}>
-        <h3 className="section-title">{t('Score by layer — the overall score is the highest layer')}</h3>
+        <h3 className="section-title">
+          {intel
+            ? t('Score by layer — the overall score is the combined evidence assessment')
+            : t('Score by layer — the overall score is the highest layer')}
+        </h3>
         <div className="layer-grid">
+          {intel && (
+            <Layer name={t('Combined evidence')} value={String(intel.score)} note={t(INTEL_LEVEL[intel.level]?.label ?? intel.level)} />
+          )}
           <Layer
             name={t('Keywords')}
             value={String(keywordDisplay)}
@@ -138,6 +156,8 @@ export function MessageAnalysisDetails({ result, showMessage = false }: MessageA
           />
         </div>
       </section>
+
+      {intel && <IntelligencePanel intel={intel} />}
 
       <section aria-label={t('Social-engineering tactics')}>
         <h3 className="section-title">{t('Social-engineering tactics')}</h3>

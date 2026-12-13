@@ -70,6 +70,130 @@ export interface UrlFinding {
   analysis_version: string
   /** url-rules-v3 and later: confidence counts deterministic signals; it is not a model probability. */
   confidence_basis?: 'deterministic_signals'
+  /** url-rules-v4 and later: the address split by the Public Suffix List. */
+  domain?: UrlDomain
+  /** url-rules-v4 and later: how the destination relates to a listed organisation. */
+  brand_relation?: BrandRelation
+  /** url-rules-v4 and later: addresses carried inside this one (open redirects), inspected too. */
+  embedded_urls?: string[]
+}
+
+export interface UrlDomain {
+  hostname: string
+  public_suffix: string
+  registrable_domain: string | null
+  subdomain: string
+  suffix_section: string
+  unicode_hostname: string
+  host_type: 'domain' | 'ipv4' | 'ipv6' | 'obfuscated_ipv4' | 'internal_name' | 'none'
+  scheme: string
+  subdomains: string[]
+  port: number | null
+}
+
+export interface BrandRelation {
+  /** official: a listed official or government domain; imitation: built to look like one; none. */
+  status: 'official' | 'imitation' | 'none'
+  brand: string | null
+  brand_name: string | null
+  brand_name_ar: string | null
+  official_domains: string[]
+  technique: string | null
+  via_redirect: boolean
+}
+
+/** A fixed text from the engine, in both languages (app/engine/catalog.py). */
+export interface Bilingual {
+  code: string
+  en: string
+  ar: string
+}
+
+/** Title and description of an engine code in both languages. */
+export interface LocalizedText {
+  title: string
+  description: string
+  title_ar: string
+  description_ar: string
+}
+
+export type IntelLevel = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'
+export type IntelSeverity = 'info' | 'low' | 'medium' | 'high' | 'critical'
+
+export interface IntelEvidence extends LocalizedText {
+  code: string
+  category: string
+  severity: IntelSeverity
+  layer: string
+  polarity: 'risk' | 'mitigating'
+  reliability: 'low' | 'medium' | 'high'
+  /** The exact text or URL part the finding rests on (untrusted; shown as text). */
+  evidence: string
+  url: string | null
+  counted: boolean
+  /** Points the score would lose without this finding (negative for mitigating ones). */
+  contribution: number
+}
+
+export interface IntelUrl extends UrlDomain {
+  url: string
+  score: number
+  level: IntelLevel
+  brand_relation: BrandRelation
+  consistency:
+    | 'official'
+    | 'matches_claimed_sender'
+    | 'differs_from_claimed_sender'
+    | 'imitates_claimed_sender'
+    | 'not_government'
+    | 'no_claim'
+  embedded_urls: string[]
+  indicators: (LocalizedText & { code: string; severity: IntelSeverity; evidence: string })[]
+}
+
+export interface IntelClaim {
+  kind: 'brand' | 'authority' | 'government'
+  text: string
+  brand: string | null
+  brand_name: string | null
+  brand_name_ar: string | null
+  category: string | null
+  as_sender: boolean
+}
+
+/**
+ * The deterministic engine's assessment (message-intel-v4 and later): local
+ * rules only, no network lookups, no AI. A low score is never a statement of
+ * safety: `state` and `statement` say what the evidence supports.
+ */
+export interface Intelligence {
+  engine: string
+  method: 'deterministic_local_rules'
+  network_lookups: false
+  uses_ai: false
+  versions: Record<string, string>
+  score: number
+  level: IntelLevel
+  state: 'indicators_found' | 'weak_indicators' | 'no_clear_indicators' | 'insufficient_content'
+  statement: Bilingual
+  confirmed_malicious: false
+  confidence: { level: 'low' | 'medium' | 'high'; score: number; factors: string[]; basis: 'deterministic_evidence' }
+  language: { code: MessageLanguage; shares: Record<string, number>; latin_language: string | null; varieties: string[]; variety_markers?: Record<string, string[]> }
+  display_language: 'ar' | 'en'
+  understanding: {
+    goals: Bilingual[]
+    requested_actions: (LocalizedText & { code: string; text: string; object: string })[]
+    techniques: (LocalizedText & { code: string; text: string })[]
+    claims: IntelClaim[]
+    protective_advice: boolean
+    awareness_content: boolean
+  }
+  category_scores: Record<string, number>
+  evidence: IntelEvidence[]
+  urls: IntelUrl[]
+  recommendations: Bilingual[]
+  limitations: string[]
+  input: { characters: number; words: number; sentences: number; urls: number; repeated_sentences: number; entities?: Record<string, number> }
 }
 
 /**
@@ -139,6 +263,8 @@ export interface MessageAnalysis {
     version: string
     engine: string
   }
+  /** message-intel-v4 and later; absent from records stored by earlier versions. */
+  intelligence?: Intelligence | null
 }
 
 /** POST /api/url-check response and url entries in /api/history. */
