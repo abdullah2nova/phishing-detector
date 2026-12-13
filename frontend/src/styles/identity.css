@@ -1,0 +1,245 @@
+/*
+ * Accounts, sign-in and administration. Built from the same tokens as the
+ * rest of the console: flat surfaces, 1px borders, one accent.
+ */
+
+/* ---------- Sign-in pages ---------- */
+.auth-layout {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  justify-items: center;
+  min-height: 100vh;
+  padding: var(--space-8) var(--space-4) var(--space-5);
+}
+
+.auth-layout__main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  width: min(420px, 100%);
+  align-self: center;
+}
+
+.auth-layout__main:focus,
+.auth-layout__main:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.auth-layout .brand {
+  padding: 0;
+}
+
+.auth-layout__footer {
+  padding-top: var(--space-6);
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  text-align: center;
+}
+
+.auth-panel {
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--accent);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+
+.auth-panel__header {
+  padding: var(--space-5) var(--space-5) 0;
+}
+
+.auth-panel__title {
+  font-size: var(--fs-xl);
+  font-weight: 650;
+}
+
+.auth-panel__description {
+  margin-top: var(--space-2);
+  color: var(--text-2);
+}
+
+.auth-panel__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-5);
+}
+
+.auth-panel__body .btn--primary {
+  justify-content: center;
+}
+
+.auth-panel__footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-sm);
+}
+
+/* ---------- Password input ---------- */
+.password-input {
+  position: relative;
+}
+
+.password-input .input {
+  padding-inline-end: 44px;
+}
+
+.password-input__toggle {
+  position: absolute;
+  inset-inline-end: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 30px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.password-input__toggle:hover,
+.password-input__toggle[aria-pressed='true'] {
+  color: var(--text-1);
+}
+
+/* ---------- Sidebar account card ---------- */
+.account-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+
+.account-card .workspace-card__avatar {
+  font-size: var(--fs-xs);
+  font-weight: 650;
+  color: var(--text-1);
+}
+
+.account-card__identity {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.account-card__name,
+.account-card__meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-card__name {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.account-card__meta {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+.account-card__links {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.account-card__link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.account-card__link:hover {
+  background: var(--surface-2);
+  color: var(--text-1);
+  text-decoration: none;
+}
+
+.account-card__link[aria-current='page'] {
+  background: var(--accent-soft);
+  color: var(--text-1);
+}
+
+.account-card .btn {
+  justify-content: flex-start;
+}
+
+/* ---------- Account state badges ---------- */
+.badge--accent {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.badge--accent .icon {
+  color: var(--accent-strong);
+}
+
+.badge--danger {
+  border-color: var(--risk-high-border);
+  background: var(--risk-high-soft);
+}
+
+.badge--warning {
+  border-color: var(--risk-medium-border);
+  background: var(--risk-medium-soft);
+}
+
+.badge--muted {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+/* ---------- Administration ---------- */
+.detail-title {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-3);
+  border: 1px solid var(--risk-medium-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  font-size: var(--fs-sm);
+}
+
+.audit-action {
+  color: var(--text-1);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.audit-details {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}

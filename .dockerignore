@@ -1,0 +1,14 @@
+# Allow-list for the API image's build context: everything is excluded
+# except what the Dockerfile copies. A new secret file, virtualenv, backup
+# or database dump can therefore never end up in the image by accident.
+*
+!app/
+!migrations/
+!config.py
+!wsgi.py
+!gunicorn.conf.py
+!alembic.ini
+!requirements.lock
+!VERSION
+**/__pycache__
+**/*.py[cod]

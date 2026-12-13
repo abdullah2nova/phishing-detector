@@ -1,0 +1,66 @@
+name: Bug report
+description: Something does not work as documented.
+title: "fix: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. **Security vulnerabilities must not be reported here**; use the private process in SECURITY.md.
+        Never paste real phishing messages that contain personal data, credentials or live malicious links. Use a synthetic or redacted example.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: A clear description of the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start the API with ...
+        2. POST /api/analyze with ...
+        3. See ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Detection engine (message analysis)
+        - Detection engine (URL analysis)
+        - API
+        - Web console
+        - Accounts and access control
+        - Database and migrations
+        - Docker and deployment
+        - Documentation
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: 1.0.0-rc.1 or a commit SHA
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, Python and Node versions, browser, with or without PostgreSQL.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or request ID
+      description: The X-Request-ID shown by the console, and relevant log lines with secrets removed.
+      render: text

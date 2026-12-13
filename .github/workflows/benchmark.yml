@@ -1,0 +1,109 @@
+# Load benchmarks (docs/PERFORMANCE.md). Never part of ordinary CI: a run
+# happens only when started by hand (Actions -> Benchmark -> Run workflow), or
+# when a commit pushed to development says "[benchmark]" in its message
+# (then every profile runs, one runner each). Each job builds the images,
+# starts the production-like stack on its own runner with throwaway
+# settings, and runs one loadtest/run.sh profile against those local
+# containers. No external system is targeted, no secret is needed, and the AI
+# provider is the fake one. Results go to annotations and the summary page.
+name: Benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Load profile (loadtest/locustfile.py), or "all" for the full set
+        type: choice
+        default: normal
+        options: [all, normal, ramp, spike, sustained, saturation, fault]
+      fault:
+        description: Injected fault (ignored with "all"; use the "fault" profile for timed faults)
+        type: choice
+        default: none
+        options: [none, db-latency, db-partition, db-pause, db-stop]
+  push:
+    branches: [development]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmark-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[benchmark]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      runs: ${{ steps.plan.outputs.runs }}
+    steps:
+      - id: plan
+        env:
+          PROFILE: ${{ inputs.profile }}
+          FAULT: ${{ inputs.fault }}
+        run: |
+          if [ -n "$PROFILE" ] && [ "$PROFILE" != all ]; then
+            runs="[{\"profile\": \"$PROFILE\", \"fault\": \"$FAULT\"}]"
+          else
+            runs='[{"profile": "normal", "fault": "none"}, {"profile": "ramp", "fault": "none"},
+                   {"profile": "spike", "fault": "none"}, {"profile": "sustained", "fault": "none"},
+                   {"profile": "saturation", "fault": "none"}, {"profile": "fault", "fault": "none"},
+                   {"profile": "normal", "fault": "db-latency"}, {"profile": "fault", "fault": "db-partition"},
+                   {"profile": "fault", "fault": "db-pause"}, {"profile": "fault", "fault": "db-stop"}]'
+          fi
+          echo "runs=$(echo "$runs" | tr -d '\n')" >> "$GITHUB_OUTPUT"
+
+  benchmark:
+    name: "Benchmark: ${{ matrix.profile }} / ${{ matrix.fault }}"
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.runs) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      COMPOSE_FILE: docker-compose.prod.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Runner
+        run: echo "::notice title=runner::$(nproc) vCPU, $(free -g | awk '/Mem:/ {print $2}') GiB RAM, $(docker --version)"
+
+      - name: Throwaway TLS certificates and settings for this run
+        run: sh .github/scripts/throwaway-settings.sh "$RUNNER_TEMP/admin-password"
+
+      - name: Build the images
+        run: docker compose --env-file .env.production build api web
+
+      - name: Initialise the stack (the CI smoke test)
+        run: sh .github/scripts/compose-smoke-test.sh "$RUNNER_TEMP/admin-password"
+
+      - name: Load test
+        env:
+          PROFILE: ${{ matrix.profile }}
+          FAULT: ${{ matrix.fault }}
+        run: sh loadtest/run.sh "$PROFILE" "$FAULT"
+
+      - name: Container logs on failure
+        if: failure()
+        env:
+          COMPOSE_FILE: docker-compose.prod.yml:loadtest/docker-compose.loadtest.yml
+          LOADTEST_RESULTS: /tmp
+        run: |
+          for service in postgres api fake-ai; do
+            docker compose --env-file .env.production logs --no-color --tail 40 "$service" 2>&1 \
+              | python3 .github/scripts/annotate.py logs "$service log (last 40 lines)"
+          done
+
+      - name: Remove containers and volumes
+        if: always()
+        env:
+          COMPOSE_FILE: docker-compose.prod.yml:loadtest/docker-compose.loadtest.yml
+          LOADTEST_RESULTS: /tmp
+        run: docker compose --env-file .env.production down --volumes --remove-orphans

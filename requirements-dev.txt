@@ -1,0 +1,4 @@
+# Development and CI: the runtime pins plus the test tools.
+-r requirements.txt
+pytest==9.0.3
+pytest-cov==4.1.0

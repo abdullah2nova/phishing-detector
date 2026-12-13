@@ -12,10 +12,10 @@ is enough to trigger a warning, which is the correct default for security tools.
 AI Integration:
   The AI layer uses Claude Haiku 4.5 for fast, cheap semantic analysis. This is
   deliberately optional and degrades gracefully when no API key is configured.
-  
+
   To use: set ANTHROPIC_API_KEY environment variable before running. Without it,
   the `ai_finding` in results is simply `None` and all other layers still work.
-  
+
   To change models: only modify `_ai_analysis()` and `AI_MODEL` constant below.
   Routes and other services are unaffected.
 
@@ -29,12 +29,20 @@ Design:
 from __future__ import annotations
 
 import json
+import logging
 import os
+import time
 from typing import Optional
 
 from app.models.analysis_result import AIFinding, AnalysisResult, UrlFinding, new_id, now_iso
-from app.services.phishing_analyzer import analyze_behavior_patterns, analyze_message, build_recommendations
-from app.services.url_analyzer import analyze_url, extract_urls
+from app.services.phishing_analyzer import (
+    RECOMMENDATIONS,
+    analyze_behavior_patterns,
+    analyze_message,
+    recommendation_codes,
+)
+from app.services.url_analyzer import extract_urls
+from app.services.url_intelligence import UrlAnalysisEngine
 from app.utils.scoring import risk_level
 
 try:
@@ -51,6 +59,7 @@ except ImportError:  # the "anthropic" package isn't installed
 # "claude-sonnet-5" for deeper reasoning on ambiguous cases if the added
 # cost and latency are worth it.
 AI_MODEL = "claude-haiku-4-5-20251001"
+URL_ENGINE = UrlAnalysisEngine()
 
 AI_SYSTEM_PROMPT = """You are a cybersecurity analyst who screens messages for phishing \
 and social-engineering risk. Read the message the way a trained analyst would: \
@@ -63,11 +72,11 @@ Respond with ONLY a single JSON object, no other text, in exactly this shape:
 
 def ai_is_configured() -> bool:
     """Check if AI analysis is available (package installed + API key set).
-    
+
     Returns:
         True if both the anthropic package is installed and ANTHROPIC_API_KEY
         environment variable is set to a non-empty string. False otherwise.
-    
+
     Note:
         Even if this returns False, all other analysis layers still work.
         The AI layer is entirely optional.
@@ -75,7 +84,64 @@ def ai_is_configured() -> bool:
     return anthropic is not None and bool(os.environ.get("ANTHROPIC_API_KEY"))
 
 
-def _ai_analysis(message: str) -> Optional[AIFinding]:
+AI_BUDGET_EXHAUSTED = "AI analysis was skipped: the service's AI usage limit has been reached."
+AI_BUDGET_UNAVAILABLE = "AI analysis was skipped: the AI usage limit could not be checked."
+AI_UNAVAILABLE = "AI analysis is temporarily unavailable."
+
+# Provider failures, by the SDK's exception class names (checked along the
+# class hierarchy, most specific first). Everything else is "unexpected".
+_AI_ERROR_CATEGORIES = (
+    ("APITimeoutError", "timeout"),
+    ("RateLimitError", "rate_limited"),
+    ("APIConnectionError", "connection"),
+    ("AuthenticationError", "auth"),
+    ("PermissionDeniedError", "auth"),
+    ("InternalServerError", "provider_error"),
+    ("APIStatusError", "provider_error"),
+)
+
+# Receives (outcome, duration_seconds, input_tokens, output_tokens) for every
+# attempted AI call; app/observability.py installs the metrics sink.
+_ai_event_sink = None
+
+
+def set_ai_event_sink(sink) -> None:
+    global _ai_event_sink
+    _ai_event_sink = sink
+
+
+def ai_error_category(exc: BaseException) -> str:
+    names = {cls.__name__ for cls in type(exc).__mro__}
+    for name, category in _AI_ERROR_CATEGORIES:
+        if name in names:
+            return category
+    return "unexpected"
+
+
+def _logger() -> logging.Logger:
+    from flask import current_app, has_app_context
+
+    return current_app.logger if has_app_context() else logging.getLogger(__name__)
+
+
+def _record_ai_call(outcome: str, started: float, response=None) -> None:
+    duration = time.perf_counter() - started
+    usage = getattr(response, "usage", None)
+    input_tokens = getattr(usage, "input_tokens", 0) if usage is not None else 0
+    output_tokens = getattr(usage, "output_tokens", 0) if usage is not None else 0
+    input_tokens = input_tokens if isinstance(input_tokens, int) else 0
+    output_tokens = output_tokens if isinstance(output_tokens, int) else 0
+    log = _logger().info if outcome == "ok" else _logger().warning
+    log("ai_call_completed" if outcome == "ok" else "ai_call_failed", extra={
+        "reason": outcome,
+        "duration_ms": round(duration * 1000, 1),
+    })
+    if _ai_event_sink is not None:
+        _ai_event_sink(outcome, duration, input_tokens, output_tokens)
+
+
+def _ai_analysis(message: str, request_timeout: float | None = None, *, allowed: bool = True,
+                 max_input_chars: int | None = None, skip_reason: str | None = None) -> Optional[AIFinding]:
     """Perform optional semantic analysis via Claude Haiku 4.5 API.
 
     Returns None immediately if not configured (no package or API key).
@@ -95,7 +161,7 @@ def _ai_analysis(message: str) -> Optional[AIFinding]:
         - Fast response time (50-100ms typical)
         - Cheap cost (~$1 per million input tokens)
         - Perfect for per-message screening
-        
+
         For deeper reasoning on ambiguous cases, swap AI_MODEL to
         "claude-sonnet-5" (larger model, higher cost and latency).
 
@@ -124,12 +190,25 @@ def _ai_analysis(message: str) -> Optional[AIFinding]:
         - All conversation is discarded after scoring (no history)
         - Cost scales with message length; long emails cost more
         - Rate limits and quotas apply per Anthropic account
+        - ``allowed=False`` (the service's AI budget is used up, see
+          app.security.ai_budget_allows) skips the call; the result says so
+        - Only the first ``max_input_chars`` characters are sent, which caps
+          the cost of one call
     """
     if not ai_is_configured():
         return None
+    if not allowed:
+        error = AI_BUDGET_UNAVAILABLE if skip_reason == "unavailable" else AI_BUDGET_EXHAUSTED
+        return AIFinding(score=0, level="LOW", confidence="low", summary="", error=error)
+    if max_input_chars is not None:
+        message = message[:max_input_chars]
 
-    client = anthropic.Anthropic()
+    started = time.perf_counter()
     try:
+        # max_retries=0: one reserved budget unit is exactly one billed call,
+        # and the request can never outlast REQUEST_TIMEOUT through SDK
+        # retries (the SDK default is 2 retries with backoff).
+        client = anthropic.Anthropic(timeout=request_timeout, max_retries=0)
         response = client.messages.create(
             model=AI_MODEL,
             max_tokens=600,
@@ -139,13 +218,16 @@ def _ai_analysis(message: str) -> Optional[AIFinding]:
                 "content": f"Analyze this message:\n\n---\n{message}\n---",
             }],
         )
-    except Exception as exc:  # surface any API failure as a soft, visible error
-        return AIFinding(score=0, level="LOW", confidence="low", summary="", error=f"AI analysis failed: {exc}")
+    except Exception as exc:  # Preserve service continuity without exposing provider details.
+        _record_ai_call(ai_error_category(exc), started)
+        return AIFinding(score=0, level="LOW", confidence="low", summary="", error=AI_UNAVAILABLE)
 
     raw_text = "".join(
-        block.text for block in response.content if getattr(block, "type", None) == "text"
+        block.text for block in (getattr(response, "content", None) or []) if getattr(block, "type", None) == "text"
     )
-    return _parse_ai_response(raw_text)
+    finding = _parse_ai_response(raw_text)
+    _record_ai_call("parse_error" if finding.error else "ok", started, response)
+    return finding
 
 
 def _parse_ai_response(raw_text: str) -> AIFinding:
@@ -184,25 +266,45 @@ def _parse_ai_response(raw_text: str) -> AIFinding:
     except (ValueError, json.JSONDecodeError):
         return AIFinding(score=0, level="LOW", confidence="low", summary="", error="Could not parse the AI response.")
 
-    try:
-        score = max(0, min(100, int(parsed.get("score", 0))))
-    except (TypeError, ValueError):
+
+    # Validate score: accept integers only, excluding booleans.
+    raw_score = parsed.get("score", 0)
+
+    if type(raw_score) is int:
+        score = max(0, min(100, raw_score))
+    else:
         score = 0
 
+    # Validate confidence against supported values.
+    confidence = parsed.get("confidence", "low")
+
+    if confidence not in ("low", "medium", "high"):
+        confidence = "low"
+
+    # Validate and limit summary length.
+    summary = parsed.get("summary", "")
+
+    if not isinstance(summary, str):
+        summary = ""
+
+    summary = summary[:500]
+
+    # Validate red flags.
     red_flags = parsed.get("red_flags", [])
+
     if not isinstance(red_flags, list):
         red_flags = []
 
     return AIFinding(
         score=score,
         level=risk_level(score),
-        confidence=str(parsed.get("confidence", "low")),
-        summary=str(parsed.get("summary", "")),
+        confidence=confidence,
+        summary=summary,
         red_flags=[str(flag) for flag in red_flags][:8],
     )
 
-
-def classify_message(message: str) -> AnalysisResult:
+def classify_message(message: str, request_timeout: float | None = None, *, ai_allowed: bool = True,
+                     ai_max_input_chars: int | None = None, ai_skip_reason: str | None = None) -> AnalysisResult:
     """Run every analysis layer on a message and return one combined verdict.
 
     Orchestrates the complete phishing detection pipeline:
@@ -239,7 +341,7 @@ def classify_message(message: str) -> AnalysisResult:
 
     Scoring Logic:
         The overall score is: max(keyword_score, url_score, pattern_score, ai_score)
-        
+
         This "worst-case" approach ensures:
         - A message with no keyword matches but a phishing URL is still flagged
         - A URL with no red flags but heavy urgency language is still flagged
@@ -259,27 +361,19 @@ def classify_message(message: str) -> AnalysisResult:
     keyword_score, keyword_matches = analyze_message(message)
 
     urls = extract_urls(message)
-    url_findings = [
-        UrlFinding(
-            url=str(raw["url"]),
-            hostname=str(raw["hostname"]),
-            score=int(raw["score"]),
-            level=str(raw["level"]),
-            reasons=list(raw["reasons"]),
-        )
-        for raw in (analyze_url(u) for u in urls)
-    ]
+    url_findings = [URL_ENGINE.analyze(url) for url in urls]
     url_score = max((finding.score for finding in url_findings), default=0)
 
     pattern_analysis = analyze_behavior_patterns(message)
     pattern_score = int(pattern_analysis["score"])
 
-    ai_finding = _ai_analysis(message)
+    ai_finding = _ai_analysis(message, request_timeout=request_timeout, allowed=ai_allowed,
+                              max_input_chars=ai_max_input_chars, skip_reason=ai_skip_reason)
     ai_score = ai_finding.score if (ai_finding is not None and not ai_finding.error) else 0
 
-    overall_score = max(keyword_score, url_score, pattern_score, ai_score)
+    overall_score = min(100, max(keyword_score, url_score, pattern_score, ai_score))
 
-    recommendations = build_recommendations(
+    codes = recommendation_codes(
         keyword_matches,
         [finding.to_dict() for finding in url_findings],
         pattern_analysis,
@@ -298,5 +392,8 @@ def classify_message(message: str) -> AnalysisResult:
         pattern_signals=pattern_analysis["signals"],
         pattern_explanation=str(pattern_analysis["explanation"]),
         ai_finding=ai_finding,
-        recommendations=recommendations,
+        recommendations=[RECOMMENDATIONS[code] for code in codes],
+        language=str(pattern_analysis["language"]),
+        pattern_categories=list(pattern_analysis["categories"]),  # type: ignore[call-overload]
+        recommendation_codes=codes,
     )

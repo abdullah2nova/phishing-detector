@@ -1,0 +1,154 @@
+/*
+ * Design tokens. Dark is the default theme; :root[data-theme='light'] below
+ * overrides the colors (set from the Settings page, or "system").
+ *
+ * Risk colors were validated (dataviz validate_palette.js, dark mode,
+ * surface #111a2b): lightness band, chroma floor, CVD separation,
+ * normal-vision floor and 3:1 contrast all pass. LOW is deliberately blue,
+ * not green: a low score is "no strong indicators", never "safe".
+ * Risk is never conveyed by color alone; every use pairs it with text + icon.
+ */
+:root {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --bg: #0a1020;
+  --surface-1: #111a2b;
+  --surface-2: #162236;
+  --surface-3: #1c2a42;
+  --surface-sunken: #0d1524;
+  --border: #22324d;
+  --border-strong: #2f4366;
+
+  /* Ink */
+  --text-1: #e6edf7;
+  --text-2: #a3b3cb;
+  --text-3: #8091ad;
+  --text-on-accent: #04121a;
+
+  /* Accent (interactive) */
+  --accent: #22b8cf;
+  --accent-strong: #4fd3e8;
+  --accent-soft: rgba(34, 184, 207, 0.12);
+  --accent-border: rgba(34, 184, 207, 0.45);
+  --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent-strong);
+
+  /* Risk (validated set) */
+  --risk-low: #4a86d4;
+  --risk-medium: #cf8d00;
+  --risk-high: #dc3c3d;
+  --risk-low-soft: rgba(74, 134, 212, 0.14);
+  --risk-medium-soft: rgba(207, 141, 0, 0.15);
+  --risk-high-soft: rgba(220, 60, 61, 0.15);
+  --risk-low-border: rgba(74, 134, 212, 0.45);
+  --risk-medium-border: rgba(207, 141, 0, 0.5);
+  --risk-high-border: rgba(220, 60, 61, 0.55);
+  --neutral-soft: rgba(163, 179, 203, 0.1);
+  --neutral-border: rgba(163, 179, 203, 0.3);
+
+  /* Single-series chart mark */
+  --series-1: #338ced;
+
+  /* Chart chrome */
+  --grid: #1f2d45;
+  --axis: #34486b;
+
+  /* State and chrome colors that differ by theme */
+  --danger-text: #ff8b8c;
+  --ok: #2fbf71;
+  --ok-ring: rgba(47, 191, 113, 0.18);
+  --on-risk: #ffffff;
+  --on-risk-medium: #0b0b0b;
+  --hover-fill: rgba(163, 179, 203, 0.07);
+  --scrim: rgba(3, 7, 15, 0.6);
+  --topbar-bg: rgba(10, 16, 32, 0.92);
+  --selection: rgba(34, 184, 207, 0.35);
+  --brand-gradient: linear-gradient(145deg, rgba(34, 184, 207, 0.22), rgba(34, 184, 207, 0.06));
+
+  /* Type. System fonts only (the CSP allows no font CDNs). The Arabic entries
+     are fallbacks for names and analyzed text: Segoe UI already covers Arabic on
+     Windows; Noto Sans Arabic, Geeza Pro and Tahoma cover Linux and macOS. */
+  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, Roboto, 'Noto Sans', 'Noto Sans Arabic',
+    'Geeza Pro', Tahoma, 'Helvetica Neue', sans-serif;
+  --font-mono: 'Cascadia Mono', 'Cascadia Code', Consolas, ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  --fs-xs: 0.75rem;
+  --fs-sm: 0.8125rem;
+  --fs-md: 0.875rem;
+  --fs-lg: 1rem;
+  --fs-xl: 1.25rem;
+  --fs-2xl: 1.5rem;
+  --fs-hero: 3rem;
+
+  /* Space & shape */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.45);
+
+  --sidebar-width: 248px;
+  --content-max: 1320px;
+}
+
+/*
+ * Light theme. WCAG contrast on the white surface (and on --bg): text-1 17.3
+ * (16.0), text-2 8.7 (8.0), text-3 5.6 (5.2), accent 5.6 (5.2), danger text
+ * 6.5; risk LOW 6.1, MEDIUM 5.7, HIGH 5.9, so white bar labels pass too.
+ * The status dot (--ok, 4.4) is a non-text mark (3:1 needed).
+ * LOW stays blue, never green, as in the dark theme.
+ */
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  --bg: #f3f6fa;
+  --surface-1: #ffffff;
+  --surface-2: #f6f8fb;
+  --surface-3: #e9eef5;
+  --surface-sunken: #eef2f7;
+  --border: #d6deea;
+  --border-strong: #b4c1d4;
+
+  --text-1: #0f1b2d;
+  --text-2: #3d4c63;
+  --text-3: #5a6880;
+  --text-on-accent: #ffffff;
+
+  --accent: #0b7285;
+  --accent-strong: #095f6e;
+  --accent-soft: rgba(11, 114, 133, 0.1);
+  --accent-border: rgba(11, 114, 133, 0.4);
+
+  --risk-low: #2862b0;
+  --risk-medium: #8f5b00;
+  --risk-high: #bd2c2c;
+  --risk-low-soft: rgba(40, 98, 176, 0.1);
+  --risk-medium-soft: rgba(143, 91, 0, 0.1);
+  --risk-high-soft: rgba(189, 44, 44, 0.09);
+  --risk-low-border: rgba(40, 98, 176, 0.4);
+  --risk-medium-border: rgba(143, 91, 0, 0.45);
+  --risk-high-border: rgba(189, 44, 44, 0.45);
+  --neutral-soft: rgba(61, 76, 99, 0.07);
+  --neutral-border: rgba(61, 76, 99, 0.25);
+
+  --series-1: #2a72c9;
+  --grid: #e4e9f1;
+  --axis: #b4c1d4;
+
+  --danger-text: #b3261e;
+  --ok: #1d8a4f;
+  --ok-ring: rgba(29, 138, 79, 0.18);
+  --on-risk: #ffffff;
+  --on-risk-medium: #ffffff;
+  --hover-fill: rgba(61, 76, 99, 0.07);
+  --scrim: rgba(15, 27, 45, 0.35);
+  --topbar-bg: rgba(255, 255, 255, 0.92);
+  --selection: rgba(11, 114, 133, 0.2);
+  --brand-gradient: linear-gradient(145deg, rgba(11, 114, 133, 0.16), rgba(11, 114, 133, 0.04));
+  --shadow-pop: 0 12px 32px rgba(15, 27, 45, 0.14);
+}

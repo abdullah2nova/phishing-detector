@@ -1,0 +1,74 @@
+# Load-test overlay for docker-compose.prod.yml. Used only by loadtest/run.sh:
+#
+#   docker compose -f docker-compose.prod.yml -f loadtest/docker-compose.loadtest.yml \
+#       --env-file .env.production ...
+#
+# Adds a fake AI provider and the Locust load generator on an internal
+# network with no route outside the Docker host, and points the API at the
+# fake provider. The API therefore never calls a paid AI provider during a
+# load test: the key below is not a credential, and run.sh checks that every
+# AI call the API made arrived at the fake provider. The stack keeps every other
+# production setting (TLS to PostgreSQL, the shared database limiter in
+# fail-closed mode, the AI budgets, Argon2id costs).
+
+services:
+  api:
+    environment:
+      ANTHROPIC_API_KEY: "fake-key-not-a-real-credential"
+      ANTHROPIC_BASE_URL: "http://fake-ai:8099"
+      # Load users register their own throwaway accounts.
+      REGISTRATION_OPEN: "true"
+      REQUIRE_EMAIL_VERIFICATION: "false"
+    # The base file's networks plus the load-test one (written out in full
+    # so the result is the same whether Compose merges or replaces lists).
+    networks: [db, edge, loadtest]
+    depends_on:
+      fake-ai:
+        condition: service_healthy
+
+  # Messages API stand-in (tests/fake_ai_provider.py), fixed 300 ms latency.
+  fake-ai:
+    image: phishguard-api:local
+    command: ["python", "/opt/loadtest/fake_ai_provider.py", "--host", "0.0.0.0", "--port", "8099",
+              "--delay", "${FAKE_AI_DELAY:-0.3}"]
+    volumes:
+      - ./tests/fake_ai_provider.py:/opt/loadtest/fake_ai_provider.py:ro
+    networks: [loadtest]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8099/stats', timeout=2)"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    mem_limit: 128m
+
+  locust:
+    image: phishguard-loadtest:local
+    build:
+      context: ./loadtest
+    profiles: ["loadtest"]
+    environment:
+      LOAD_PROFILE: ${LOAD_PROFILE:-smoke}
+      RESULTS_DIR: /results
+      HOME: /tmp
+    command: ["--headless", "-H", "http://api:8000", "--csv", "/results/locust",
+              "--html", "/results/report.html", "--only-summary"]
+    volumes:
+      - ${LOADTEST_RESULTS:?run through loadtest/run.sh}:/results
+    user: "${LOADTEST_UID:-10001}:${LOADTEST_GID:-10001}"
+    networks: [loadtest]
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  # No route outside the Docker host: the fake provider and Locust can reach
+  # the API and each other, nothing else.
+  loadtest:
+    internal: true

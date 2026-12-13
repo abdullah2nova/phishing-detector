@@ -1,0 +1,58 @@
+# Optional local PostgreSQL for PhishGuard development. Docker is NOT required:
+# any PostgreSQL 14+ server works (see docs/DATABASE_SETUP.md).
+#
+#   docker compose up -d postgres                 # database only
+#   docker compose --profile tools up -d          # plus pgAdmin on http://127.0.0.1:5050
+#
+# All secrets come from your git-ignored .env file (see .env.example).
+# Compose refuses to start if a required password is missing; there are no
+# default passwords. Ports bind to 127.0.0.1 only, never to the network.
+#
+# The init script creates the phishguard_owner / phishguard_app roles and the
+# phishguard + phishguard_test databases the FIRST time the volume is created.
+
+name: phishguard
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      PHISHGUARD_OWNER_PASSWORD: ${PHISHGUARD_OWNER_PASSWORD:?Set PHISHGUARD_OWNER_PASSWORD in .env}
+      PHISHGUARD_APP_PASSWORD: ${PHISHGUARD_APP_PASSWORD:?Set PHISHGUARD_APP_PASSWORD in .env}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale-provider=builtin --builtin-locale=C.UTF-8 --locale=C"
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - phishguard-pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+  pgadmin:
+    image: dpage/pgadmin4:9
+    profiles: ["tools"]
+    restart: unless-stopped
+    environment:
+      # pgAdmin refuses to start without these; set them in .env to use it.
+      # Server mode (login required) is kept on deliberately.
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:-}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:-}
+    ports:
+      - "127.0.0.1:5050:80"
+    volumes:
+      - phishguard-pgadmin:/var/lib/pgadmin
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  phishguard-pgdata:
+  phishguard-pgadmin:

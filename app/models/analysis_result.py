@@ -26,6 +26,62 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+NO_CONFIRMATION_SOURCE = (
+    "PhishGuard has no threat-intelligence source that can confirm a message or link is malicious."
+)
+
+
+def evidence_assessment(has_indicators: bool, *, ai_confidence: str | None = None) -> dict:
+    """Say what a verdict rests on, so indicators are never read as proof.
+
+    Every detection here is an indicator from local rules (or the optional
+    AI model); none is confirmed evidence, so ``confirmed_malicious`` is
+    always False. A result without indicators is not a statement of safety.
+    ``confidence`` is reported only when the AI model supplied one: the rule
+    layers produce no calibrated confidence.
+    """
+    if has_indicators:
+        statement_code = "indicators_not_proof"
+        statement = "These findings are risk indicators, not confirmation that it is malicious. " + NO_CONFIRMATION_SOURCE
+    else:
+        statement_code = "no_indicators_not_proof_of_safety"
+        statement = "No risk indicators were found. This does not establish that it is safe."
+    return {
+        "basis": "indicators" if has_indicators else "no_indicators",
+        "confirmed_malicious": False,
+        "statement_code": statement_code,
+        "statement": statement,
+        "confidence": ai_confidence,
+        "confidence_source": "ai_model" if ai_confidence is not None else None,
+    }
+
+
+@dataclass
+class ThreatSignal:
+    """One deterministic, explainable indicator used by the URL risk engine."""
+
+    type: str
+    severity: str
+    weight: int
+    confidence: str
+    title: str
+    description: str
+    evidence: str
+    source: str = "local_heuristic"
+
+    def to_dict(self) -> dict:
+        return {
+            "type": self.type,
+            "severity": self.severity,
+            "weight": self.weight,
+            "confidence": self.confidence,
+            "title": self.title,
+            "description": self.description,
+            "evidence": self.evidence,
+            "source": self.source,
+        }
+
+
 @dataclass
 class UrlFinding:
     url: str
@@ -33,15 +89,39 @@ class UrlFinding:
     score: int
     level: str
     reasons: list[str] = field(default_factory=list)
+    normalized_url: str | None = None
+    classification: str = "UNKNOWN"
+    confidence: str = "unknown"
+    signals: list[ThreatSignal] = field(default_factory=list)
+    features: dict[str, object] = field(default_factory=dict)
+    explanation: str = ""
+    recommendation: str = ""
+    analysis_version: str = "url-rules-v3"
 
     def to_dict(self) -> dict:
         return {
             "url": self.url,
+            "original_url": self.url,
+            "normalized_url": self.normalized_url,
             "hostname": self.hostname,
             "score": self.score,
             "level": self.level,
             "reasons": self.reasons,
+            "classification": self.classification,
+            "confidence": self.confidence,
+            "signals": [signal.to_dict() for signal in self.signals],
+            "features": self.features,
+            "explanation": self.explanation,
+            "recommendation": self.recommendation,
+            "analysis_version": self.analysis_version,
+            # Confidence here counts independent deterministic signals and
+            # their severity (url_intelligence._estimate_confidence); it is
+            # not a probability from a trained model.
+            "confidence_basis": "deterministic_signals",
         }
+
+    def has_indicators(self) -> bool:
+        return any(signal.weight > 0 for signal in self.signals) or bool(self.reasons)
 
 
 @dataclass
@@ -79,12 +159,36 @@ class AnalysisResult:
     pattern_explanation: str
     ai_finding: Optional[AIFinding]
     recommendations: list[str]
+    analysis_version: str = "message-rules-v3"
+    language: str = "unknown"
+    pattern_categories: list[dict] = field(default_factory=list)
+    recommendation_codes: list[str] = field(default_factory=list)
+
+    # Discriminator shared with UrlScanResult so history can hold both kinds.
+    # Deliberately unannotated: it is a class constant, not a dataclass field.
+    record_type = "message"
+
+    def searchable_text(self) -> str:
+        return self.message
+
+    def assessment(self) -> dict:
+        ai = self.ai_finding
+        ai_ok = ai is not None and not ai.error
+        has_indicators = bool(
+            self.keyword_matches
+            or self.pattern_signals
+            or any(finding.has_indicators() for finding in self.url_findings)
+            or (ai_ok and ai.score > 0)  # type: ignore[union-attr]
+        )
+        return evidence_assessment(has_indicators, ai_confidence=ai.confidence if ai_ok else None)  # type: ignore[union-attr]
 
     def to_dict(self) -> dict:
         return {
+            "type": self.record_type,
             "id": self.id,
             "created_at": self.created_at,
             "message": self.message,
+            "language": self.language,
             "overall_score": self.overall_score,
             "overall_level": self.overall_level,
             "keyword": {
@@ -96,7 +200,52 @@ class AnalysisResult:
                 "score": self.pattern_score,
                 "signals": self.pattern_signals,
                 "explanation": self.pattern_explanation,
+                "categories": self.pattern_categories,
             },
             "ai": self.ai_finding.to_dict() if self.ai_finding is not None else None,
             "recommendations": self.recommendations,
+            "recommendation_codes": self.recommendation_codes,
+            "assessment": self.assessment(),
+            "analysis": {
+                "version": self.analysis_version,
+                "engine": "rule-based heuristic risk analysis",
+            },
+        }
+
+
+@dataclass
+class UrlScanResult:
+    """A standalone /api/url-check scan, recorded alongside message analyses.
+
+    The finding itself is unchanged; this wrapper only adds the identity and
+    timestamp needed for history, plus ``overall_*`` accessors so history and
+    statistics can treat both record kinds uniformly.
+    """
+
+    id: str
+    created_at: str
+    finding: UrlFinding
+
+    record_type = "url"
+
+    @property
+    def overall_score(self) -> int:
+        return self.finding.score
+
+    @property
+    def overall_level(self) -> str:
+        return self.finding.level
+
+    def searchable_text(self) -> str:
+        return " ".join(
+            part for part in (self.finding.url, self.finding.normalized_url, self.finding.hostname) if part
+        )
+
+    def to_dict(self) -> dict:
+        return {
+            "type": self.record_type,
+            "id": self.id,
+            "created_at": self.created_at,
+            **self.finding.to_dict(),
+            "assessment": evidence_assessment(self.finding.has_indicators()),
         }

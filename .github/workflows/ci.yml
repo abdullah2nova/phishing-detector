@@ -1,0 +1,237 @@
+# Continuous integration. Builds and tests only: there is no deployment
+# workflow, and nothing here needs a repository secret. Every credential is
+# generated per run for throwaway containers and masked in the log.
+name: CI
+
+on:
+  push:
+    branches: [development, main]
+  pull_request:
+  workflow_dispatch:
+
+# Least privilege: the token can read the repository and nothing else.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.14"
+  NODE_VERSION: "24"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  repository:
+    name: Whitespace and secret scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the secret scan reads the whole history
+          persist-credentials: false
+
+      - name: Whitespace errors in the tracked tree
+        run: git diff --check "$(git hash-object -t tree /dev/null)" HEAD
+
+      - name: Secret scan of the full history (gitleaks)
+        run: |
+          report_dir="$RUNNER_TEMP/gitleaks"
+          mkdir -p "$report_dir"
+          status=0
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" -v "$report_dir:/report" \
+            zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git /repo --redact --no-banner --exit-code 0 --gitleaks-ignore-path /repo/.gitleaksignore \
+            --report-format json --report-path /report/findings.json || status=$?
+          [ "$status" -eq 0 ] || { echo "::error title=gitleaks::gitleaks did not run (exit $status)"; exit "$status"; }
+          python3 .github/scripts/annotate.py gitleaks "$report_dir/findings.json"
+
+  backend:
+    name: Backend (pytest with PostgreSQL 17, migrations, pip-audit)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install the hash-locked dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --require-hashes --no-deps --only-binary=:all: -r requirements-dev.lock
+          .venv/bin/pip check
+
+      - name: Start PostgreSQL 17 (docker-compose.yml, roles from the bootstrap)
+        run: |
+          umask 077
+          env_file="$RUNNER_TEMP/postgres.env"
+          for name in POSTGRES_PASSWORD PHISHGUARD_OWNER_PASSWORD PHISHGUARD_APP_PASSWORD; do
+            value="$(python -c 'import secrets; print(secrets.token_urlsafe(24))')"
+            echo "::add-mask::$value"
+            printf '%s=%s\n' "$name" "$value" >> "$env_file"
+          done
+          docker compose --env-file "$env_file" up -d --wait postgres
+          . "$env_file"
+          base="127.0.0.1:5432"
+          {
+            echo "TEST_DATABASE_URL=postgresql://phishguard_owner:$PHISHGUARD_OWNER_PASSWORD@$base/phishguard_test"
+            echo "TEST_RUNTIME_DATABASE_URL=postgresql://phishguard_app:$PHISHGUARD_APP_PASSWORD@$base/phishguard_test"
+            echo "CI_DATABASE_URL=postgresql://phishguard_app:$PHISHGUARD_APP_PASSWORD@$base/phishguard"
+            echo "CI_MIGRATION_DATABASE_URL=postgresql://phishguard_owner:$PHISHGUARD_OWNER_PASSWORD@$base/phishguard"
+          } >> "$GITHUB_ENV"
+
+      - name: Migrations on an empty database (upgrade, drift check, round trip)
+        env:
+          APP_ENV: development
+          FLASK_SKIP_DOTENV: "1"
+        run: |
+          export DATABASE_URL="$CI_DATABASE_URL" MIGRATION_DATABASE_URL="$CI_MIGRATION_DATABASE_URL"
+          flask() { .venv/bin/flask --app wsgi "$@"; }
+          flask db upgrade
+          flask db check
+          flask db downgrade base
+          flask db upgrade
+          flask db current
+          flask db status
+
+      - name: Test suite (PostgreSQL tests must run, not skip)
+        run: |
+          status=0
+          .venv/bin/python -m pytest -q -p no:cacheprovider -rs --junitxml="$RUNNER_TEMP/pytest.xml" || status=$?
+          # Failures and skips become annotations; any of either fails the job.
+          .venv/bin/python .github/scripts/annotate.py junit "$RUNNER_TEMP/pytest.xml" || status=1
+          exit "$status"
+
+      - name: Backup and restore rehearsal (scripts/backup, throwaway keys, this run's database only)
+        run: |
+          pg_bin=/usr/lib/postgresql/17/bin
+          if [ ! -x "$pg_bin/pg_dump" ]; then
+            # PostgreSQL 17 client tools from the PostgreSQL project's apt repository.
+            sudo apt-get install -y --no-install-recommends postgresql-client-17 >/dev/null 2>&1 || {
+              sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+              sudo apt-get install -y --no-install-recommends postgresql-client-17 >/dev/null
+            }
+          fi
+          "$pg_bin/pg_dump" --version
+          umask 077
+          . "$RUNNER_TEMP/postgres.env"
+          pgpass="$RUNNER_TEMP/pgpass"
+          printf '127.0.0.1:5432:*:%s:%s\n' postgres "$POSTGRES_PASSWORD" phishguard_owner "$PHISHGUARD_OWNER_PASSWORD" \
+            phishguard_app "$PHISHGUARD_APP_PASSWORD" > "$pgpass"
+          PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres PGDATABASE=postgres PGPASSFILE="$pgpass" PG_BIN="$pg_bin" \
+            PYTHON=.venv/bin/python REHEARSAL_DISPOSABLE_SERVER=yes bash scripts/backup/rehearsal.sh 2>&1 \
+            | grep -v '"request_completed"' | tee "$RUNNER_TEMP/rehearsal.log"
+          grep -q '^Rehearsal passed.' "$RUNNER_TEMP/rehearsal.log"
+          grep -E '^(backup|restore) [AB].* took' "$RUNNER_TEMP/rehearsal.log" | sed 's/^/::notice title=backup rehearsal::/'
+          rm -f "$pgpass"
+
+      - name: Known vulnerabilities in the runtime lock (pip-audit)
+        run: |
+          python -m venv "$RUNNER_TEMP/audit"
+          "$RUNNER_TEMP/audit/bin/pip" install --quiet pip-audit==2.10.1
+          "$RUNNER_TEMP/audit/bin/pip-audit" --require-hashes --disable-pip -r requirements.lock
+          "$RUNNER_TEMP/audit/bin/pip-audit" --require-hashes --disable-pip -r requirements-dev.lock
+          "$RUNNER_TEMP/audit/bin/pip-audit" --require-hashes --disable-pip -r loadtest/requirements.lock
+
+      - name: PostgreSQL log on failure
+        if: failure()
+        run: |
+          docker compose --env-file "$RUNNER_TEMP/postgres.env" logs --no-color --tail 40 postgres 2>&1 \
+            | python3 .github/scripts/annotate.py logs "postgres log (last 40 lines)"
+
+  frontend:
+    name: Frontend (Vitest, tsc, ESLint, build, npm audit)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run build
+      - name: Known vulnerabilities (npm audit)
+        run: npm audit
+
+  docker:
+    name: Docker images and production-like stack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      COMPOSE_FILE: docker-compose.prod.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Lint Dockerfiles (hadolint)
+        run: |
+          for file in Dockerfile frontend/Dockerfile loadtest/Dockerfile; do
+            echo "--- $file"
+            docker run --rm -i \
+              hadolint/hadolint:v2.16.1@sha256:e34c5043282e5d76212d5aff8e0cf002fb9348d6ccf19bd487b4a4675a16ff6d \
+              hadolint --failure-threshold warning - < "$file"
+          done
+
+      - name: Throwaway TLS certificates and settings for this run
+        run: sh .github/scripts/throwaway-settings.sh "$RUNNER_TEMP/admin-password"
+
+      - name: Validate both compose files
+        run: |
+          docker compose --env-file .env.production config --quiet
+          LOADTEST_RESULTS=/tmp docker compose -f docker-compose.prod.yml -f loadtest/docker-compose.loadtest.yml \
+            --env-file .env.production --profile loadtest config --quiet
+          POSTGRES_PASSWORD=x PHISHGUARD_OWNER_PASSWORD=x PHISHGUARD_APP_PASSWORD=x \
+            docker compose -f docker-compose.yml config --quiet
+
+      - name: Build the images
+        run: docker compose --env-file .env.production build api web
+
+      - name: Start and smoke-test the stack
+        run: sh .github/scripts/compose-smoke-test.sh "$RUNNER_TEMP/admin-password"
+
+      # Short and bounded (about 3 minutes, at most 15 simulated clients),
+      # against this runner's own containers only, with the fake AI provider.
+      # Longer benchmarks are manual: .github/workflows/benchmark.yml.
+      - name: Load smoke tests (normal mix, per-IP saturation, database partition)
+        run: |
+          sh loadtest/run.sh smoke
+          sh loadtest/run.sh saturation
+          sh loadtest/run.sh fault db-partition
+
+      - name: Container logs on failure
+        if: failure()
+        env:
+          # Include the load-test overlay so its services are listed too.
+          COMPOSE_FILE: docker-compose.prod.yml:loadtest/docker-compose.loadtest.yml
+          LOADTEST_RESULTS: /tmp
+        run: |
+          docker compose --env-file .env.production ps --all 2>&1 \
+            | python3 .github/scripts/annotate.py logs "containers"
+          for service in postgres api web fake-ai; do
+            docker compose --env-file .env.production logs --no-color --tail 40 "$service" 2>&1 \
+              | python3 .github/scripts/annotate.py logs "$service log (last 40 lines)"
+          done
+
+      - name: Remove containers and volumes
+        if: always()
+        env:
+          COMPOSE_FILE: docker-compose.prod.yml:loadtest/docker-compose.loadtest.yml
+          LOADTEST_RESULTS: /tmp
+        run: docker compose --env-file .env.production down --volumes --remove-orphans

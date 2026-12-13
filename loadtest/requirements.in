@@ -1,0 +1,6 @@
+# Load-test tooling only: never installed into the application image or the
+# development environment. Compiled into requirements.lock (hashes, Linux,
+# Python 3.14) with:
+#   uv pip compile loadtest/requirements.in --python-version 3.14 \
+#     --python-platform x86_64-unknown-linux-gnu --generate-hashes -o loadtest/requirements.lock
+locust==2.48.0
