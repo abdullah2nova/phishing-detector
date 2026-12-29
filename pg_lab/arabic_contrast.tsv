@@ -1,0 +1,17 @@
+# post-hoc diagnostic; no fitting or threshold selection
+test|credential_awareness|msa|0|تنبيه أمني لا ترسل كلمة المرور لأي شخص يطلبها
+test|credential_awareness|msa|1|طلب إرسال كلمة المرور إلى شخص آخر للتحقق من الحساب
+test|credential_awareness|saudi|0|إذا أحد قال عطني كودك لا تعطيه ولا ترسل له شي
+test|credential_awareness|saudi|1|طلب إرسال كود الدخول لشخص آخر بحجة التحقق
+test|credential_awareness|gulf|0|لا تعطي أحد رمز تحقق حسابك حتى لو قال من الدعم
+test|credential_awareness|gulf|1|طلب مشاركة رمز تحقق الحساب مع شخص آخر
+test|credential_awareness|mixed|0|Never share OTP حتى لو طلبه أحد
+test|credential_awareness|mixed|1|طلب مشاركة OTP مع مرسل الرسالة
+test|financial_awareness|msa|0|لا تحول المال خارج المنصة ولا تدفع رسوم استلام الجوائز
+test|financial_awareness|msa|1|طلب تحويل المال خارج المنصة لاستلام الجائزة
+test|financial_awareness|saudi|0|إذا طلب منك أحد حوالة لحسابه لا تحول له وتأكد أول
+test|financial_awareness|saudi|1|طلب حوالة لحساب شخصي بدلاً من قناة الدفع المعتمدة
+test|financial_awareness|gulf|0|انتبه من طلبات التحويل المالي إلى حسابات خاصة
+test|financial_awareness|gulf|1|طلب حوالة خاصة مقابل إتمام العملية
+test|financial_awareness|mixed|0|لا تسوي money transfer خارج منصة الدفع الرسمية
+test|financial_awareness|mixed|1|طلب money transfer لحساب شخصي خارج المنصة

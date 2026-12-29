@@ -74,3 +74,10 @@ See [PHASE4.md](PHASE4.md) for independent reported-smishing evaluation, offline
 ## Phase 4.1
 
 See [PHASE41.md](PHASE41.md) for source-balanced Latin SVM augmentation and bilingual semantic-evidence transfer, with the [aggregate comparison](results/phase41_generalization.json). The reused challenge shows improved reported-positive flag rates alongside lower precision and increased Arabic false alerts; both candidates remain offline and release is **HOLD**.
+
+## Phase 4.2
+
+See [PHASE42.md](PHASE42.md) for the scenario-held-out Arabic stress test,
+security-awareness contrast, selective triage, private dual-review intake
+and optional local BERT adapter. Native data and Transformer inference remain
+blocked; release remains **HOLD**. [Aggregate report](results/phase42_arabic.json).

@@ -1,0 +1,554 @@
+{
+  "schema": "pg-phase42-v1",
+  "cohort": "synthetic_scenario_descriptions",
+  "fixture_sha256": "065769f7382258782b83019f16b8871e7f76509352d4927a1307103e5531d662",
+  "contrast_sha256": "c0d5a118075a9c3d2d4a0ddc1df318f25ef4a017d89d48225c2f37119bff3368",
+  "excluded": {},
+  "transformer": {
+    "status": "not_run",
+    "snapshot_sha256": null
+  },
+  "release": "HOLD",
+  "limitations": [
+    "Synthetic scenario descriptions are not real received SMS; stylized language registers not verified dialects.",
+    "Small family-held-out strata; no claim of production performance or independent native corpus.",
+    "Private records require operator-verified consent/rights and pre-redaction. Attestations are not proof.",
+    "Triage is offline only; review is unresolved and never interpreted as a successful detection."
+  ],
+  "splits": {
+    "train": {
+      "n": 48,
+      "negative": 24,
+      "positive": 24,
+      "scenario_groups": 6
+    },
+    "val": {
+      "n": 24,
+      "negative": 12,
+      "positive": 12,
+      "scenario_groups": 3
+    },
+    "test": {
+      "n": 32,
+      "negative": 16,
+      "positive": 16,
+      "scenario_groups": 4
+    }
+  },
+  "policy": {
+    "thresholds_from_validation": [
+      0.05,
+      0.55
+    ],
+    "model": "evidence_logistic",
+    "validation": {
+      "n": 24,
+      "flagged_ham": 0,
+      "cleared_smishing": 0,
+      "flagged_smishing": 2,
+      "review_ham": 12,
+      "review_smishing": 10,
+      "cleared_ham": 0,
+      "false_flag_rate_all_ham": 0.0,
+      "false_clear_rate_all_smishing": 0.0,
+      "positive_flag_rate": 0.16666666666666666,
+      "review_rate": 0.9166666666666666,
+      "automatic_coverage": 0.08333333333333337
+    }
+  },
+  "results": {
+    "val": {
+      "overall": {
+        "rules": {
+          "n": 24,
+          "tn": 12,
+          "fp": 0,
+          "fn": 10,
+          "tp": 2,
+          "accuracy": 0.5833333333333334,
+          "precision": 1.0,
+          "recall": 0.16666666666666666,
+          "fpr": 0.0,
+          "f1": 0.2857142857142857
+        },
+        "evidence_logistic": {
+          "n": 24,
+          "tn": 12,
+          "fp": 0,
+          "fn": 10,
+          "tp": 2,
+          "accuracy": 0.5833333333333334,
+          "precision": 1.0,
+          "recall": 0.16666666666666666,
+          "fpr": 0.0,
+          "f1": 0.2857142857142857
+        },
+        "char_tfidf_logistic": {
+          "n": 24,
+          "tn": 12,
+          "fp": 0,
+          "fn": 1,
+          "tp": 11,
+          "accuracy": 0.9583333333333334,
+          "precision": 1.0,
+          "recall": 0.9166666666666666,
+          "fpr": 0.0,
+          "f1": 0.9565217391304348
+        }
+      },
+      "by_register": {
+        "gulf": {
+          "rules": {
+            "n": 6,
+            "tn": 3,
+            "fp": 0,
+            "fn": 3,
+            "tp": 0,
+            "accuracy": 0.5,
+            "precision": null,
+            "recall": 0.0,
+            "fpr": 0.0,
+            "f1": 0.0
+          },
+          "evidence_logistic": {
+            "n": 6,
+            "tn": 3,
+            "fp": 0,
+            "fn": 3,
+            "tp": 0,
+            "accuracy": 0.5,
+            "precision": null,
+            "recall": 0.0,
+            "fpr": 0.0,
+            "f1": 0.0
+          },
+          "char_tfidf_logistic": {
+            "n": 6,
+            "tn": 3,
+            "fp": 0,
+            "fn": 0,
+            "tp": 3,
+            "accuracy": 1.0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "fpr": 0.0,
+            "f1": 1.0
+          }
+        },
+        "mixed": {
+          "rules": {
+            "n": 6,
+            "tn": 3,
+            "fp": 0,
+            "fn": 3,
+            "tp": 0,
+            "accuracy": 0.5,
+            "precision": null,
+            "recall": 0.0,
+            "fpr": 0.0,
+            "f1": 0.0
+          },
+          "evidence_logistic": {
+            "n": 6,
+            "tn": 3,
+            "fp": 0,
+            "fn": 3,
+            "tp": 0,
+            "accuracy": 0.5,
+            "precision": null,
+            "recall": 0.0,
+            "fpr": 0.0,
+            "f1": 0.0
+          },
+          "char_tfidf_logistic": {
+            "n": 6,
+            "tn": 3,
+            "fp": 0,
+            "fn": 0,
+            "tp": 3,
+            "accuracy": 1.0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "fpr": 0.0,
+            "f1": 1.0
+          }
+        },
+        "msa": {
+          "rules": {
+            "n": 6,
+            "tn": 3,
+            "fp": 0,
+            "fn": 1,
+            "tp": 2,
+            "accuracy": 0.8333333333333334,
+            "precision": 1.0,
+            "recall": 0.6666666666666666,
+            "fpr": 0.0,
+            "f1": 0.8
+          },
+          "evidence_logistic": {
+            "n": 6,
+            "tn": 3,
+            "fp": 0,
+            "fn": 1,
+            "tp": 2,
+            "accuracy": 0.8333333333333334,
+            "precision": 1.0,
+            "recall": 0.6666666666666666,
+            "fpr": 0.0,
+            "f1": 0.8
+          },
+          "char_tfidf_logistic": {
+            "n": 6,
+            "tn": 3,
+            "fp": 0,
+            "fn": 1,
+            "tp": 2,
+            "accuracy": 0.8333333333333334,
+            "precision": 1.0,
+            "recall": 0.6666666666666666,
+            "fpr": 0.0,
+            "f1": 0.8
+          }
+        },
+        "saudi": {
+          "rules": {
+            "n": 6,
+            "tn": 3,
+            "fp": 0,
+            "fn": 3,
+            "tp": 0,
+            "accuracy": 0.5,
+            "precision": null,
+            "recall": 0.0,
+            "fpr": 0.0,
+            "f1": 0.0
+          },
+          "evidence_logistic": {
+            "n": 6,
+            "tn": 3,
+            "fp": 0,
+            "fn": 3,
+            "tp": 0,
+            "accuracy": 0.5,
+            "precision": null,
+            "recall": 0.0,
+            "fpr": 0.0,
+            "f1": 0.0
+          },
+          "char_tfidf_logistic": {
+            "n": 6,
+            "tn": 3,
+            "fp": 0,
+            "fn": 0,
+            "tp": 3,
+            "accuracy": 1.0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "fpr": 0.0,
+            "f1": 1.0
+          }
+        }
+      },
+      "triage": {
+        "n": 24,
+        "flagged_ham": 0,
+        "cleared_smishing": 0,
+        "flagged_smishing": 2,
+        "review_ham": 12,
+        "review_smishing": 10,
+        "cleared_ham": 0,
+        "false_flag_rate_all_ham": 0.0,
+        "false_clear_rate_all_smishing": 0.0,
+        "positive_flag_rate": 0.16666666666666666,
+        "review_rate": 0.9166666666666666,
+        "automatic_coverage": 0.08333333333333337
+      }
+    },
+    "test": {
+      "overall": {
+        "rules": {
+          "n": 32,
+          "tn": 16,
+          "fp": 0,
+          "fn": 15,
+          "tp": 1,
+          "accuracy": 0.53125,
+          "precision": 1.0,
+          "recall": 0.0625,
+          "fpr": 0.0,
+          "f1": 0.11764705882352941
+        },
+        "evidence_logistic": {
+          "n": 32,
+          "tn": 16,
+          "fp": 0,
+          "fn": 15,
+          "tp": 1,
+          "accuracy": 0.53125,
+          "precision": 1.0,
+          "recall": 0.0625,
+          "fpr": 0.0,
+          "f1": 0.11764705882352941
+        },
+        "char_tfidf_logistic": {
+          "n": 32,
+          "tn": 15,
+          "fp": 1,
+          "fn": 0,
+          "tp": 16,
+          "accuracy": 0.96875,
+          "precision": 0.9411764705882353,
+          "recall": 1.0,
+          "fpr": 0.0625,
+          "f1": 0.9696969696969697
+        }
+      },
+      "by_register": {
+        "gulf": {
+          "rules": {
+            "n": 8,
+            "tn": 4,
+            "fp": 0,
+            "fn": 3,
+            "tp": 1,
+            "accuracy": 0.625,
+            "precision": 1.0,
+            "recall": 0.25,
+            "fpr": 0.0,
+            "f1": 0.4
+          },
+          "evidence_logistic": {
+            "n": 8,
+            "tn": 4,
+            "fp": 0,
+            "fn": 3,
+            "tp": 1,
+            "accuracy": 0.625,
+            "precision": 1.0,
+            "recall": 0.25,
+            "fpr": 0.0,
+            "f1": 0.4
+          },
+          "char_tfidf_logistic": {
+            "n": 8,
+            "tn": 4,
+            "fp": 0,
+            "fn": 0,
+            "tp": 4,
+            "accuracy": 1.0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "fpr": 0.0,
+            "f1": 1.0
+          }
+        },
+        "mixed": {
+          "rules": {
+            "n": 8,
+            "tn": 4,
+            "fp": 0,
+            "fn": 4,
+            "tp": 0,
+            "accuracy": 0.5,
+            "precision": null,
+            "recall": 0.0,
+            "fpr": 0.0,
+            "f1": 0.0
+          },
+          "evidence_logistic": {
+            "n": 8,
+            "tn": 4,
+            "fp": 0,
+            "fn": 4,
+            "tp": 0,
+            "accuracy": 0.5,
+            "precision": null,
+            "recall": 0.0,
+            "fpr": 0.0,
+            "f1": 0.0
+          },
+          "char_tfidf_logistic": {
+            "n": 8,
+            "tn": 4,
+            "fp": 0,
+            "fn": 0,
+            "tp": 4,
+            "accuracy": 1.0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "fpr": 0.0,
+            "f1": 1.0
+          }
+        },
+        "msa": {
+          "rules": {
+            "n": 8,
+            "tn": 4,
+            "fp": 0,
+            "fn": 4,
+            "tp": 0,
+            "accuracy": 0.5,
+            "precision": null,
+            "recall": 0.0,
+            "fpr": 0.0,
+            "f1": 0.0
+          },
+          "evidence_logistic": {
+            "n": 8,
+            "tn": 4,
+            "fp": 0,
+            "fn": 4,
+            "tp": 0,
+            "accuracy": 0.5,
+            "precision": null,
+            "recall": 0.0,
+            "fpr": 0.0,
+            "f1": 0.0
+          },
+          "char_tfidf_logistic": {
+            "n": 8,
+            "tn": 4,
+            "fp": 0,
+            "fn": 0,
+            "tp": 4,
+            "accuracy": 1.0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "fpr": 0.0,
+            "f1": 1.0
+          }
+        },
+        "saudi": {
+          "rules": {
+            "n": 8,
+            "tn": 4,
+            "fp": 0,
+            "fn": 4,
+            "tp": 0,
+            "accuracy": 0.5,
+            "precision": null,
+            "recall": 0.0,
+            "fpr": 0.0,
+            "f1": 0.0
+          },
+          "evidence_logistic": {
+            "n": 8,
+            "tn": 4,
+            "fp": 0,
+            "fn": 4,
+            "tp": 0,
+            "accuracy": 0.5,
+            "precision": null,
+            "recall": 0.0,
+            "fpr": 0.0,
+            "f1": 0.0
+          },
+          "char_tfidf_logistic": {
+            "n": 8,
+            "tn": 3,
+            "fp": 1,
+            "fn": 0,
+            "tp": 4,
+            "accuracy": 0.875,
+            "precision": 0.8,
+            "recall": 1.0,
+            "fpr": 0.25,
+            "f1": 0.8888888888888888
+          }
+        }
+      },
+      "triage": {
+        "n": 32,
+        "flagged_ham": 0,
+        "cleared_smishing": 0,
+        "flagged_smishing": 0,
+        "review_ham": 16,
+        "review_smishing": 16,
+        "cleared_ham": 0,
+        "false_flag_rate_all_ham": 0.0,
+        "false_clear_rate_all_smishing": 0.0,
+        "positive_flag_rate": 0.0,
+        "review_rate": 1.0,
+        "automatic_coverage": 0.0
+      },
+      "paired_delta_f1_vs_rules": {
+        "evidence_logistic": {
+          "delta_f1": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ],
+          "resamples_used": 1000,
+          "test_groups": 4
+        },
+        "char_tfidf_logistic": {
+          "delta_f1": 0.8520499108734403,
+          "ci95": [
+            0.6842105263157895,
+            1.0
+          ],
+          "resamples_used": 1000,
+          "test_groups": 4
+        }
+      }
+    }
+  },
+  "production_promotion_allowed": false,
+  "posthoc_contrast": {
+    "n": 16,
+    "purpose": "paired security-awareness hard negatives; added after initial test, diagnostic only",
+    "overall": {
+      "rules": {
+        "n": 16,
+        "tn": 5,
+        "fp": 3,
+        "fn": 4,
+        "tp": 4,
+        "accuracy": 0.5625,
+        "precision": 0.5714285714285714,
+        "recall": 0.5,
+        "fpr": 0.375,
+        "f1": 0.5333333333333333
+      },
+      "evidence_logistic": {
+        "n": 16,
+        "tn": 6,
+        "fp": 2,
+        "fn": 4,
+        "tp": 4,
+        "accuracy": 0.625,
+        "precision": 0.6666666666666666,
+        "recall": 0.5,
+        "fpr": 0.25,
+        "f1": 0.5714285714285714
+      },
+      "char_tfidf_logistic": {
+        "n": 16,
+        "tn": 3,
+        "fp": 5,
+        "fn": 1,
+        "tp": 7,
+        "accuracy": 0.625,
+        "precision": 0.5833333333333334,
+        "recall": 0.875,
+        "fpr": 0.625,
+        "f1": 0.7
+      }
+    },
+    "triage": {
+      "n": 16,
+      "flagged_ham": 2,
+      "cleared_smishing": 0,
+      "flagged_smishing": 4,
+      "review_ham": 6,
+      "review_smishing": 4,
+      "cleared_ham": 0,
+      "false_flag_rate_all_ham": 0.25,
+      "false_clear_rate_all_smishing": 0.0,
+      "positive_flag_rate": 0.5,
+      "review_rate": 0.625,
+      "automatic_coverage": 0.375
+    }
+  }
+}
