@@ -1,0 +1,240 @@
+{
+  "versions": {
+    "python": "3.12.16",
+    "sklearn": "1.8.0",
+    "numpy": "2.3.5"
+  },
+  "seed": 42,
+  "split": {
+    "train": {
+      "n": 3159,
+      "labels": {
+        "0": 2892,
+        "1": 267
+      },
+      "groups": 2969
+    },
+    "val": {
+      "n": 1054,
+      "labels": {
+        "0": 965,
+        "1": 89
+      },
+      "groups": 989
+    },
+    "test": {
+      "n": 1054,
+      "labels": {
+        "0": 965,
+        "1": 89
+      },
+      "groups": 985
+    }
+  },
+  "validation_f1": {
+    "Logistic Regression": 0.8888888888888888,
+    "Random Forest": 0.9333333333333333,
+    "Linear SVM": 0.9560439560439561
+  },
+  "selected_on_validation": "Linear SVM",
+  "results": {
+    "Logistic Regression": {
+      "all": {
+        "n": 1054,
+        "tn": 938,
+        "fp": 27,
+        "fn": 3,
+        "tp": 86,
+        "accuracy": 0.9715370018975332,
+        "precision": 0.7610619469026548,
+        "recall": 0.9662921348314607,
+        "fpr": 0.027979274611398965,
+        "f1": 0.8514851485148515
+      },
+      "latin": {
+        "n": 1054,
+        "tn": 938,
+        "fp": 27,
+        "fn": 3,
+        "tp": 86,
+        "accuracy": 0.9715370018975332,
+        "precision": 0.7610619469026548,
+        "recall": 0.9662921348314607,
+        "fpr": 0.027979274611398965,
+        "f1": 0.8514851485148515
+      },
+      "latency_ms": {
+        "median": 0.42413449999999997,
+        "p95": 1.5093530999999984
+      }
+    },
+    "Random Forest": {
+      "all": {
+        "n": 1054,
+        "tn": 963,
+        "fp": 2,
+        "fn": 11,
+        "tp": 78,
+        "accuracy": 0.9876660341555977,
+        "precision": 0.975,
+        "recall": 0.8764044943820225,
+        "fpr": 0.002072538860103627,
+        "f1": 0.9230769230769231
+      },
+      "latin": {
+        "n": 1054,
+        "tn": 963,
+        "fp": 2,
+        "fn": 11,
+        "tp": 78,
+        "accuracy": 0.9876660341555977,
+        "precision": 0.975,
+        "recall": 0.8764044943820225,
+        "fpr": 0.002072538860103627,
+        "f1": 0.9230769230769231
+      },
+      "latency_ms": {
+        "median": 9.508439,
+        "p95": 24.593762149999993
+      }
+    },
+    "Linear SVM": {
+      "all": {
+        "n": 1054,
+        "tn": 959,
+        "fp": 6,
+        "fn": 5,
+        "tp": 84,
+        "accuracy": 0.9895635673624289,
+        "precision": 0.9333333333333333,
+        "recall": 0.9438202247191011,
+        "fpr": 0.0062176165803108805,
+        "f1": 0.9385474860335196
+      },
+      "latin": {
+        "n": 1054,
+        "tn": 959,
+        "fp": 6,
+        "fn": 5,
+        "tp": 84,
+        "accuracy": 0.9895635673624289,
+        "precision": 0.9333333333333333,
+        "recall": 0.9438202247191011,
+        "fpr": 0.0062176165803108805,
+        "f1": 0.9385474860335196
+      },
+      "latency_ms": {
+        "median": 0.8293550000000001,
+        "p95": 3.1372749999999994
+      }
+    },
+    "Current rules": {
+      "all": {
+        "n": 1054,
+        "tn": 958,
+        "fp": 7,
+        "fn": 73,
+        "tp": 16,
+        "accuracy": 0.9240986717267552,
+        "precision": 0.6956521739130435,
+        "recall": 0.1797752808988764,
+        "fpr": 0.007253886010362694,
+        "f1": 0.2857142857142857
+      },
+      "latin": {
+        "n": 1054,
+        "tn": 958,
+        "fp": 7,
+        "fn": 73,
+        "tp": 16,
+        "accuracy": 0.9240986717267552,
+        "precision": 0.6956521739130435,
+        "recall": 0.1797752808988764,
+        "fpr": 0.007253886010362694,
+        "f1": 0.2857142857142857
+      },
+      "latency_ms": {
+        "median": 0.6705004999999999,
+        "p95": 4.095736349999998
+      }
+    },
+    "Hybrid (OR)": {
+      "all": {
+        "n": 1054,
+        "tn": 952,
+        "fp": 13,
+        "fn": 5,
+        "tp": 84,
+        "accuracy": 0.9829222011385199,
+        "precision": 0.865979381443299,
+        "recall": 0.9438202247191011,
+        "fpr": 0.013471502590673576,
+        "f1": 0.9032258064516129
+      },
+      "latin": {
+        "n": 1054,
+        "tn": 952,
+        "fp": 13,
+        "fn": 5,
+        "tp": 84,
+        "accuracy": 0.9829222011385199,
+        "precision": 0.865979381443299,
+        "recall": 0.9438202247191011,
+        "fpr": 0.013471502590673576,
+        "f1": 0.9032258064516129
+      },
+      "latency_ms": {
+        "median": 1.8438545,
+        "p95": 5.802689699999999
+      }
+    }
+  },
+  "prediction_digest": "a28ccc70fda3c3b365028ddd16d289ead4af322b0da1141fc373dc14fd5fbb8d",
+  "paired_delta_f1": {
+    "Linear SVM": {
+      "delta_f1": 0.6528332003192339,
+      "ci95": [
+        0.5424674333134906,
+        0.8689011250737196
+      ],
+      "resamples_used": 1000,
+      "test_groups": 985
+    },
+    "Hybrid (OR)": {
+      "delta_f1": 0.6175115207373272,
+      "ci95": [
+        0.518442292182735,
+        0.8148639208400053
+      ],
+      "resamples_used": 1000,
+      "test_groups": 985
+    }
+  },
+  "dataset": "published_sms_redacted_latin",
+  "provenance": {
+    "source": "Mishra and Soni (2022), Mendeley Data V1, DOI 10.17632/f45bkkt8pr.1",
+    "license": "CC BY 4.0",
+    "source_sha256": "649844f1c62a6b27e145eaf17a65f7010c56c390e11a794ea8329993a05ba71e",
+    "git_blob": "30aa7accdb18d8d932f296c70f95090d46eb7c39",
+    "expected_mirror_blob": "30aa7accdb18d8d932f296c70f95090d46eb7c39",
+    "audit": {
+      "raw": 5971,
+      "excluded_spam": 489,
+      "duplicate_rows": 210,
+      "excluded_script": 5,
+      "conflicting_groups_removed": 0,
+      "retained": 5267,
+      "template_groups": 4943
+    },
+    "grouping": {
+      "method": "connected components, hashed char cosine",
+      "threshold": 0.85,
+      "fold_seed": 42
+    }
+  },
+  "checkout_sha": null,
+  "baseline_flag": "MEDIUM/HIGH/CRITICAL",
+  "note": "Offline research only; no production model approval. Hybrid latency is the sum of measured component times.",
+  "reference_baseline_ref": "bebe0ded13de5ebe004975546ab732b047e755e2",
+  "engine_sha256": "a1cbd03973a1337396b47564c4695f720b25afa75d8b5327de20c0662e259cad"
+}

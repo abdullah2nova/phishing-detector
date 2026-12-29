@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.csv
+*.xlsx
+*.parquet
+*.zip
+*.joblib
+*.pkl
+results/*.local.json
+results/*.local.html
