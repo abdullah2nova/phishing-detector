@@ -70,3 +70,7 @@ See [PHASE3.md](PHASE3.md) for the optional bounded shadow candidate, Arabic spa
 ## Phase 4
 
 See [PHASE4.md](PHASE4.md) for independent reported-smishing evaluation, offline calibration and explanation, formatting stability, registry, review manifest, telemetry monitoring and the explicit deployment hold. Open [the aggregate dashboard](results/phase4_dashboard.html) locally.
+
+## Phase 4.1
+
+See [PHASE41.md](PHASE41.md) for source-balanced Latin SVM augmentation and bilingual semantic-evidence transfer, with the [aggregate comparison](results/phase41_generalization.json). The reused challenge shows improved reported-positive flag rates alongside lower precision and increased Arabic false alerts; both candidates remain offline and release is **HOLD**.
