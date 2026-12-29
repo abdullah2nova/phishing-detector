@@ -66,3 +66,7 @@ active; review and add it under `.github/workflows/` if desired.
 ## Phase 3
 
 See [PHASE3.md](PHASE3.md) for the optional bounded shadow candidate, Arabic spam evaluation, artifact verification and promotion gates.
+
+## Phase 4
+
+See [PHASE4.md](PHASE4.md) for independent reported-smishing evaluation, offline calibration and explanation, formatting stability, registry, review manifest, telemetry monitoring and the explicit deployment hold. Open [the aggregate dashboard](results/phase4_dashboard.html) locally.

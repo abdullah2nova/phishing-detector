@@ -1,0 +1,252 @@
+{
+  "cohort": "synthetic Phase 2 held-out fixtures; not real attacks or accuracy",
+  "model_sha256": "e30b7920fbac3e25700ef77a348fd0098f4934e9062828ddf555951fcfb58897",
+  "variants": [
+    "unicode_normalization",
+    "letter_case",
+    "whitespace",
+    "line_breaks",
+    "compatibility_width",
+    "remove_combining_marks"
+  ],
+  "results": {
+    "ar": {
+      "n": 16,
+      "labels": {
+        "0": 8,
+        "1": 8
+      },
+      "candidate_baseline_covered": 0,
+      "variants": {
+        "unicode_normalization": {
+          "n": 16,
+          "text_changed": 0,
+          "rules_decision_changed": 0,
+          "candidate_both_supported": 0,
+          "candidate_decision_changed": 0,
+          "candidate_coverage_changed": 0
+        },
+        "letter_case": {
+          "n": 16,
+          "text_changed": 0,
+          "rules_decision_changed": 0,
+          "candidate_both_supported": 0,
+          "candidate_decision_changed": 0,
+          "candidate_coverage_changed": 0
+        },
+        "whitespace": {
+          "n": 16,
+          "text_changed": 16,
+          "rules_decision_changed": 0,
+          "candidate_both_supported": 0,
+          "candidate_decision_changed": 0,
+          "candidate_coverage_changed": 0
+        },
+        "line_breaks": {
+          "n": 16,
+          "text_changed": 16,
+          "rules_decision_changed": 1,
+          "candidate_both_supported": 0,
+          "candidate_decision_changed": 0,
+          "candidate_coverage_changed": 0
+        },
+        "compatibility_width": {
+          "n": 16,
+          "text_changed": 0,
+          "rules_decision_changed": 0,
+          "candidate_both_supported": 0,
+          "candidate_decision_changed": 0,
+          "candidate_coverage_changed": 0
+        },
+        "remove_combining_marks": {
+          "n": 16,
+          "text_changed": 0,
+          "rules_decision_changed": 0,
+          "candidate_both_supported": 0,
+          "candidate_decision_changed": 0,
+          "candidate_coverage_changed": 0
+        }
+      }
+    },
+    "en": {
+      "n": 16,
+      "labels": {
+        "0": 8,
+        "1": 8
+      },
+      "candidate_baseline_covered": 16,
+      "variants": {
+        "unicode_normalization": {
+          "n": 16,
+          "text_changed": 0,
+          "rules_decision_changed": 0,
+          "candidate_both_supported": 16,
+          "candidate_decision_changed": 0,
+          "candidate_coverage_changed": 0
+        },
+        "letter_case": {
+          "n": 16,
+          "text_changed": 16,
+          "rules_decision_changed": 0,
+          "candidate_both_supported": 16,
+          "candidate_decision_changed": 0,
+          "candidate_coverage_changed": 0
+        },
+        "whitespace": {
+          "n": 16,
+          "text_changed": 16,
+          "rules_decision_changed": 0,
+          "candidate_both_supported": 16,
+          "candidate_decision_changed": 0,
+          "candidate_coverage_changed": 0
+        },
+        "line_breaks": {
+          "n": 16,
+          "text_changed": 16,
+          "rules_decision_changed": 0,
+          "candidate_both_supported": 16,
+          "candidate_decision_changed": 0,
+          "candidate_coverage_changed": 0
+        },
+        "compatibility_width": {
+          "n": 16,
+          "text_changed": 16,
+          "rules_decision_changed": 0,
+          "candidate_both_supported": 16,
+          "candidate_decision_changed": 0,
+          "candidate_coverage_changed": 0
+        },
+        "remove_combining_marks": {
+          "n": 16,
+          "text_changed": 0,
+          "rules_decision_changed": 0,
+          "candidate_both_supported": 16,
+          "candidate_decision_changed": 0,
+          "candidate_coverage_changed": 0
+        }
+      }
+    }
+  },
+  "limits": "Formatting-stability smoke test only; not a claim of adversarial robustness.",
+  "external_positive_formatting": {
+    "sample_sha256": "3662722282006ecba3d0718d780da9f7ccd06ab0315b5b0e6bf10ab1e624be20",
+    "method": "all retained Arabic, up to 100 retained English by fixed normalized-text SHA-256 order",
+    "results": {
+      "arabic": {
+        "n": 55,
+        "labels": {
+          "1": 55
+        },
+        "candidate_baseline_covered": 1,
+        "variants": {
+          "unicode_normalization": {
+            "n": 55,
+            "text_changed": 0,
+            "rules_decision_changed": 0,
+            "candidate_both_supported": 1,
+            "candidate_decision_changed": 0,
+            "candidate_coverage_changed": 0
+          },
+          "letter_case": {
+            "n": 55,
+            "text_changed": 48,
+            "rules_decision_changed": 0,
+            "candidate_both_supported": 1,
+            "candidate_decision_changed": 0,
+            "candidate_coverage_changed": 0
+          },
+          "whitespace": {
+            "n": 55,
+            "text_changed": 55,
+            "rules_decision_changed": 0,
+            "candidate_both_supported": 1,
+            "candidate_decision_changed": 0,
+            "candidate_coverage_changed": 0
+          },
+          "line_breaks": {
+            "n": 55,
+            "text_changed": 55,
+            "rules_decision_changed": 2,
+            "candidate_both_supported": 1,
+            "candidate_decision_changed": 0,
+            "candidate_coverage_changed": 0
+          },
+          "compatibility_width": {
+            "n": 55,
+            "text_changed": 52,
+            "rules_decision_changed": 0,
+            "candidate_both_supported": 1,
+            "candidate_decision_changed": 0,
+            "candidate_coverage_changed": 0
+          },
+          "remove_combining_marks": {
+            "n": 55,
+            "text_changed": 12,
+            "rules_decision_changed": 0,
+            "candidate_both_supported": 1,
+            "candidate_decision_changed": 0,
+            "candidate_coverage_changed": 0
+          }
+        }
+      },
+      "english": {
+        "n": 100,
+        "labels": {
+          "1": 100
+        },
+        "candidate_baseline_covered": 100,
+        "variants": {
+          "unicode_normalization": {
+            "n": 100,
+            "text_changed": 0,
+            "rules_decision_changed": 0,
+            "candidate_both_supported": 100,
+            "candidate_decision_changed": 0,
+            "candidate_coverage_changed": 0
+          },
+          "letter_case": {
+            "n": 100,
+            "text_changed": 100,
+            "rules_decision_changed": 0,
+            "candidate_both_supported": 100,
+            "candidate_decision_changed": 0,
+            "candidate_coverage_changed": 0
+          },
+          "whitespace": {
+            "n": 100,
+            "text_changed": 100,
+            "rules_decision_changed": 0,
+            "candidate_both_supported": 100,
+            "candidate_decision_changed": 0,
+            "candidate_coverage_changed": 0
+          },
+          "line_breaks": {
+            "n": 100,
+            "text_changed": 100,
+            "rules_decision_changed": 6,
+            "candidate_both_supported": 100,
+            "candidate_decision_changed": 0,
+            "candidate_coverage_changed": 0
+          },
+          "compatibility_width": {
+            "n": 100,
+            "text_changed": 100,
+            "rules_decision_changed": 1,
+            "candidate_both_supported": 100,
+            "candidate_decision_changed": 0,
+            "candidate_coverage_changed": 0
+          },
+          "remove_combining_marks": {
+            "n": 100,
+            "text_changed": 0,
+            "rules_decision_changed": 0,
+            "candidate_both_supported": 100,
+            "candidate_decision_changed": 0,
+            "candidate_coverage_changed": 0
+          }
+        }
+      }
+    },
+    "limits": "Reported positive-only, masked, paired formatting changes. No precision or attack robustness claim."
+  }
+}
