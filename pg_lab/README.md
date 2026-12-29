@@ -62,3 +62,7 @@ production effectiveness, live URL detection, or a real Arabic benchmark.
 
 The optional workflow example is in `ml-lab.workflow.example.yml`. It is not
 active; review and add it under `.github/workflows/` if desired.
+
+## Phase 3
+
+See [PHASE3.md](PHASE3.md) for the optional bounded shadow candidate, Arabic spam evaluation, artifact verification and promotion gates.

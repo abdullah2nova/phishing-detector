@@ -1,0 +1,109 @@
+{
+  "schema": "pg-hashed-linear-v1",
+  "cohort": "latin-ham-smishing",
+  "source_sha256": "649844f1c62a6b27e145eaf17a65f7010c56c390e11a794ea8329993a05ba71e",
+  "artifact_sha256": "e30b7920fbac3e25700ef77a348fd0098f4934e9062828ddf555951fcfb58897",
+  "artifact_bytes": 242535,
+  "versions": {
+    "python": "3.12.16",
+    "numpy": "2.3.5",
+    "sklearn": "1.8.0"
+  },
+  "excluded_by_inference_gate": {
+    "train": 93,
+    "test": 23,
+    "val": 21
+  },
+  "split": {
+    "train": {
+      "n": 3066,
+      "positive": 267,
+      "groups": 2876
+    },
+    "val": {
+      "n": 1033,
+      "positive": 89,
+      "groups": 968
+    },
+    "test": {
+      "n": 1031,
+      "positive": 89,
+      "groups": 962
+    }
+  },
+  "metrics": {
+    "train": {
+      "candidate": {
+        "n": 3066,
+        "tn": 2797,
+        "fp": 2,
+        "fn": 0,
+        "tp": 267,
+        "accuracy": 0.9993476842791911,
+        "precision": 0.9925650557620818,
+        "recall": 1.0,
+        "fpr": 0.0007145409074669524,
+        "f1": 0.996268656716418
+      },
+      "mean_inference_ms": 0.30238756457926097
+    },
+    "val": {
+      "candidate": {
+        "n": 1033,
+        "tn": 932,
+        "fp": 12,
+        "fn": 0,
+        "tp": 89,
+        "accuracy": 0.9883833494675702,
+        "precision": 0.8811881188118812,
+        "recall": 1.0,
+        "fpr": 0.012711864406779662,
+        "f1": 0.9368421052631579
+      },
+      "mean_inference_ms": 0.40539527783155155
+    },
+    "test": {
+      "candidate": {
+        "n": 1031,
+        "tn": 933,
+        "fp": 9,
+        "fn": 4,
+        "tp": 85,
+        "accuracy": 0.9873908826382153,
+        "precision": 0.9042553191489362,
+        "recall": 0.9550561797752809,
+        "fpr": 0.009554140127388535,
+        "f1": 0.9289617486338798
+      },
+      "mean_inference_ms": 0.45315816003873427,
+      "masked_rules": {
+        "n": 1031,
+        "tn": 935,
+        "fp": 7,
+        "fn": 73,
+        "tp": 16,
+        "accuracy": 0.9224054316197866,
+        "precision": 0.6956521739130435,
+        "recall": 0.1797752808988764,
+        "fpr": 0.0074309978768577496,
+        "f1": 0.2857142857142857
+      },
+      "or_experiment_not_deployed": {
+        "n": 1031,
+        "tn": 926,
+        "fp": 16,
+        "fn": 4,
+        "tp": 85,
+        "accuracy": 0.9806013579049466,
+        "precision": 0.8415841584158416,
+        "recall": 0.9550561797752809,
+        "fpr": 0.016985138004246284,
+        "f1": 0.8947368421052632
+      }
+    }
+  },
+  "promotion": "shadow-only; no decision integration; independent Arabic smishing evidence missing",
+  "max_margin_error": 3.9968028886505635e-15,
+  "validation_shadow_gate": true,
+  "production_promotion_allowed": false
+}

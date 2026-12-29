@@ -1,0 +1,47 @@
+# Optional ML research tests, isolated from production CI and deployment.
+name: Offline ML lab
+on:
+  pull_request:
+    paths:
+      - 'pg_lab/**'
+      - 'app/engine/**'
+      - 'app/ml_shadow.py'
+      - 'app/services/url_analyzer.py'
+      - 'app/utils/scoring.py'
+      - '.github/workflows/ml-lab.yml'
+      - 'requirements.lock'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ml-lab-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      ANTHROPIC_API_KEY: ''
+      FLASK_SKIP_DOTENV: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # matches existing CI
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # matches existing CI
+        with:
+          python-version: '3.14'
+      - name: Install isolated dependencies
+        run: |
+          python -m venv .venv-lab
+          .venv-lab/bin/pip install --require-hashes --no-deps --only-binary=:all: -r requirements.lock
+          .venv-lab/bin/pip install --no-deps --only-binary=:all: -r pg_lab/requirements.txt
+          .venv-lab/bin/pip check
+      - name: Run synthetic lab checks with real deterministic engine
+        run: |
+          .venv-lab/bin/python -m unittest pg_lab.checks pg_lab.shadow_checks -v
+          .venv-lab/bin/python -m pg_lab --output "$RUNNER_TEMP/fixture.json"
+      - name: Train and verify numeric export on synthetic fixtures only
+        run: |
+          .venv-lab/bin/python -m pg_lab.candidate --fixture --artifact "$RUNNER_TEMP/fixture.model.json" --report "$RUNNER_TEMP/candidate.json"

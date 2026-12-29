@@ -84,6 +84,9 @@ def create_app(config_object: str | object | None = None) -> Flask:
     _register_blueprints(app)
     _register_error_handlers(app)
     _init_metrics(app)
+    from app.ml_shadow import init_shadow
+
+    init_shadow(app)
     _register_cli(app)
 
     return app

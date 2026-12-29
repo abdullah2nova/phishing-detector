@@ -364,6 +364,11 @@ class BaseConfig:
     # exist (404). At least 32 characters; never the same as SECRET_KEY.
     METRICS_TOKEN = os.environ.get("METRICS_TOKEN", "").strip() or None
 
+    # Optional local ML candidate: observes only, off by default; no request can enable it.
+    ML_SHADOW_ENABLED = _get_bool("ML_SHADOW_ENABLED", False)
+    ML_SHADOW_MODEL_PATH = os.environ.get("ML_SHADOW_MODEL_PATH", "")
+    ML_SHADOW_MODEL_SHA256 = os.environ.get("ML_SHADOW_MODEL_SHA256", "").strip()
+
     MAX_HISTORY_ITEMS = _get_int("MAX_HISTORY_ITEMS", 1_000, minimum=1)
     STORE_ANALYSIS_HISTORY = _get_bool("STORE_ANALYSIS_HISTORY", False)
     ENABLE_HISTORY_ENDPOINTS = _get_bool("ENABLE_HISTORY_ENDPOINTS", False)
@@ -597,6 +602,9 @@ class TestingConfig(BaseConfig):
     EMAIL_FROM = None
     PUBLIC_BASE_URL = None
     METRICS_TOKEN = None
+    ML_SHADOW_ENABLED = False
+    ML_SHADOW_MODEL_PATH = ""
+    ML_SHADOW_MODEL_SHA256 = ""
 
 
 class ProductionConfig(BaseConfig):

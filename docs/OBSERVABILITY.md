@@ -184,3 +184,16 @@ limits and timeouts, not from production measurements.
   their output and logs are the record.
 - Per-worker gauges are updated after each request, so an idle worker reports
   its last values.
+
+### Optional ML shadow telemetry (disabled by default)
+
+| Metric | Description |
+| --- | --- |
+| `phishguard_ml_shadow_total` | Observational agreement/disagreement and unsupported/unavailable counts, labeled only by fixed outcome. |
+| `phishguard_ml_shadow_duration_seconds` | Histogram of time spent in the optional bounded shadow evaluation. |
+
+The model does not change the decision or write its prediction to history. Only
+an operator can enable it by setting the model path, digest, and feature flag.
+See [Phase 3](../pg_lab/PHASE3.md) for the local-only rollout and rollback steps.
+These metrics do not measure accuracy, fraud prevalence, or drift without
+independent ground-truth labels. The existing scrape authorization is unchanged.

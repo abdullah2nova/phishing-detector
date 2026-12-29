@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from time import perf_counter
+
 from flask import Blueprint, current_app, jsonify, request
 
 from app.auth.access import analysis_owner_id
@@ -38,5 +40,20 @@ def analyze_message_route():
         ai_max_input_chars=current_app.config["AI_MAX_INPUT_CHARS"],
     )
     save_to_history(result, owner_id=analysis_owner_id())
+
+    # Shadow inference is isolation-only telemetry after the authoritative decision
+    # and history write. Never mutate result or expose candidate flags to clients.
+    if "ml_shadow" in current_app.extensions:
+        try:
+            from app.ml_shadow import observe
+            from app.observability import record_ml_shadow
+
+            started = perf_counter()
+            level = (result.intelligence or {}).get("level")
+            outcome = observe(current_app.extensions["ml_shadow"], message, level)
+            record_ml_shadow(outcome, perf_counter() - started)
+        except Exception:
+            # Even telemetry failure must not change the existing API contract.
+            pass
 
     return jsonify(result.to_dict()), 200

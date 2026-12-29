@@ -8,3 +8,6 @@ __pycache__/
 *.pkl
 results/*.local.json
 results/*.local.html
+# Never distribute locally generated numeric models or source corpora.
+artifacts/
+*.model.json
