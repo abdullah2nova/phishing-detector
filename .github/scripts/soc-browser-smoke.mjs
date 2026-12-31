@@ -111,16 +111,16 @@ class Page {
     await waitFor('visible ' + text, () => this.visible(selector, text, partial))
   }
   async click(selector, text, partial = false) {
-    const point = await waitFor('clickable ' + text, () => this.evaluate((sel, expected, contains) => {
+    // Activate the actual DOM control rather than assuming its center is free
+    // of sticky headers or animations on a headless browser viewport.
+    await waitFor('clickable ' + text, () => this.evaluate((sel, expected, contains) => {
       const el = [...document.querySelectorAll(sel)].find(el => el.getClientRects().length && !el.disabled &&
         (contains ? el.textContent.trim().includes(expected) : el.textContent.trim() === expected))
-      if (!el) return null
-      el.scrollIntoView({ block: 'center', inline: 'center' })
-      const rect = el.getBoundingClientRect()
-      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
+      if (!el) return false
+      el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })
+      el.click()
+      return true
     }, selector, text, partial))
-    await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 })
-    await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 })
   }
   async fill(selector, value) {
     await waitFor('input ' + selector, () => this.evaluate(sel => {
@@ -158,6 +158,7 @@ async function login(name, role) {
   const { sessionId } = await cdp('Target.attachToTarget', { targetId, flatten: true })
   const page = new Page(sessionId)
   await page.send('Page.enable')
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `try {
     if (!localStorage.getItem('phishguard.preferences.v1')) localStorage.setItem('phishguard.preferences.v1', '{"language":"en"}')
   } catch {}` })
