@@ -18,7 +18,7 @@ assert.equal(origin.username + origin.password + origin.search + origin.hash, ''
 const passwordDir = process.argv[3]
 const profile = await mkdtemp(join(tmpdir(), 'soc-chrome-'))
 const browser = spawn(process.env.CHROME_BIN || 'google-chrome', [
-  '--headless=new', '--no-sandbox', '--disable-dev-shm-usage',
+  '--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu',
   '--disable-background-networking', '--no-first-run', '--no-default-browser-check',
   '--lang=en-US', '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0',
   '--user-data-dir=' + profile,
@@ -148,11 +148,15 @@ class Page {
   async api(path) {
     return this.evaluate(async p => {
       const response = await fetch(p, { credentials: 'same-origin' })
-      return { status: response.status, body: await response.json() }
+      const type = response.headers.get('content-type') || ''
+      return { status: response.status, body: type.includes('application/json') ? await response.json() : null }
     }, path)
   }
 }
 async function login(name, role) {
+  // All contexts share the runner's IP. Honor nginx's 20-auth-requests/minute
+  // limit rather than disabling or relaxing the production protection.
+  if (name !== 'owner') await delay(10000)
   const { browserContextId } = await cdp('Target.createBrowserContext')
   const { targetId } = await cdp('Target.createTarget', { url: 'about:blank', browserContextId })
   const { sessionId } = await cdp('Target.attachToTarget', { targetId, flatten: true })
@@ -245,11 +249,13 @@ try {
   assert.equal(await admin.visible('button', 'Close incident'), false)
   console.log('PASS: admin sees the closed incident but cannot close it again')
 
+  await delay(4000)
   await owner.go('/incidents')
   await owner.click('button', prefix, true)
   await owner.see('strong', 'Incident closed')
   await owner.evaluate(() => localStorage.setItem('phishguard.preferences.v1', '{"language":"ar"}'))
   await owner.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+  await delay(4000)
   await owner.send('Page.reload')
   await owner.see('h1', 'الحوادث الأمنية')
   await owner.click('button', prefix, true)
