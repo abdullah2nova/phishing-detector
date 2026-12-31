@@ -1,0 +1,161 @@
+# phase55 fixed synthetic scenario contrasts; split|family|register|label|text
+train|parcel|msa|0|إشعار الشحنة يوصي بحذف أي رسالة تطلب رقم البطاقة
+train|parcel|msa|1|مراسلة حول طرد معلق تسعى للحصول على معلومات البطاقة خارج الناقل
+train|parcel|saudi|0|إذا جاك طلب كود الاستلام من رقم غريب لا تعطيه
+train|parcel|saudi|1|طرف ما تعرفه يتابع شحنتك ويبي كود استلامها لنفسه
+train|parcel|gulf|0|تأخر الطلب؛ حالة الشحنة وتفاصيل الدفع متاحة للمشتري في تطبيق الناقل
+train|parcel|gulf|1|المرسل ربط تسليم الطرد بمشاركة معلومات دفع خاصة
+train|parcel|mixed|0|Delivery update ينبه أن payment details لا ترسل بالمحادثة
+train|parcel|mixed|1|تواصل حول delivery مع طلب بيانات payment خاصة على الخاص
+train|bank|msa|0|تحذير مصرفي من الإفصاح عن رمز التحقق حتى لو بدا الطلب رسميًا
+train|bank|msa|1|شخص ينتحل صفة خدمة الحساب ويصر على معرفة رمز التحقق
+train|bank|saudi|0|لو أحد قال لك أحتاج الرقم السري بلغ عنه من تطبيقك
+train|bank|saudi|1|رقم يدعي أنه من الدعم ويطلب الرقم السري بدل القناة الرسمية
+train|bank|gulf|0|عرض كشف الحساب بعد إدخال بيانات الدخول في تطبيق المصرف المثبت من قبل العميل
+train|bank|gulf|1|من يتابع حركة الحساب يطلب بيانات الدخول لإتمام إجراء خارج النظام
+train|bank|mixed|0|Bank security alert يقول لا تشارك OTP عبر المحادثات
+train|bank|mixed|1|اتصال يدعي support ويحاول الحصول على OTP من صاحب الحساب
+train|school|msa|0|تنبيه المدرسة يشرح أن روابط إعادة تعيين كلمة المرور لا ترسل للآخرين
+train|school|msa|1|طرف يزعم أنه مسؤول الدرجات ويسعى للحصول على كلمة مرور الطالب
+train|school|saudi|0|نتيجتك تنزل بالبوابة ولا ترسل بياناتك لأي حساب
+train|school|saudi|1|واحد باسم الإدارة يبي بياناتك الخاصة عشان يطلع نتيجتك
+train|school|gulf|0|ولي الأمر يراجع نتيجة التسجيل من حسابه داخل نظام المدرسة المعتاد
+train|school|gulf|1|مراسلة تزعم تحديث التسجيل وتطلب مشاركة رمز دخول ولي الأمر
+train|school|mixed|0|School portal reminder لا تسلم login لشخص يتواصل معك
+train|school|mixed|1|مرسل يدعي فتح student portal ويريد تسجيل الدخول بحساب الطالب
+train|employment|msa|0|إرشاد التوظيف يؤكد أن رسوم فتح الملف ليست شرطًا للمقابلة
+train|employment|msa|1|جهة مجهولة تعرض مقابلة بشرط تحويل رسوم فتح ملف لها
+train|employment|saudi|0|المقابلة بكرة وما عليك تحوّل فلوس لأي أحد
+train|employment|saudi|1|معلن عن وظيفة يصر على حوالة خارج جهة التوظيف قبل المقابلة
+train|employment|gulf|0|عرض عمل موثق؛ يراجع المرشح تفاصيله في نظام الموارد البشرية للشركة
+train|employment|gulf|1|من يدعي أنه وسيط توظيف يطلب صورة بطاقة الدفع قبل إكمال العرض
+train|employment|mixed|0|Recruitment notice يحذر من أي upfront fee للفرص الوظيفية
+train|employment|mixed|1|عرض interview مرتبط بدفع upfront fee لحساب شخصي غير موثق
+train|travel|msa|0|تغيير موعد الرحلة ظاهر بصفحة الحجز الرسمية ويمكن للمسافر مراجعته من حسابه
+train|travel|msa|1|طرف يتواصل عن حجز السفر ويريد مفاتيح الدخول إلى الحساب بدل إجراء معتمد
+train|travel|saudi|0|موعد الرحلة تغير شيك من التطبيق ولا تعطي رابط حسابك لأحد
+train|travel|saudi|1|شخص يدعي تعديل الرحلة ويبي منك تسليم بيانات حساب الحجز
+train|travel|gulf|0|الإلغاء يتم من المنصة والوكيل لا يحتاج الرمز المرسل للهاتف
+train|travel|gulf|1|وسيط يعرض إلغاء التذكرة ويتابع للحصول على الرمز المرسل للهاتف
+train|travel|mixed|0|Flight change message directs to the usual app ولا يطلب secrets
+train|travel|mixed|1|جهة تعرض تعديل booking وتسعى لمعرفة بيانات دخول المسافر الخاصة
+train|utility|msa|0|تنبيه الفواتير يطلب تجاهل من يستفسر عن الرقم السري للبطاقة
+train|utility|msa|1|من ينتحل صفة مزود الخدمة يربط تسوية الفاتورة بإفشاء الرقم السري
+train|utility|saudi|0|باقي على السداد يومين ادفع بالطريقة المعتادة ولا ترسل معلومات بطاقتك
+train|utility|saudi|1|مرسل يزعم قطع الخدمة ويبي معلومات البطاقة عبر محادثة خاصة
+train|utility|gulf|0|الفاتورة موجودة بالحساب ولا يحتاج الموظف تفاصيل الدفع الشخصية
+train|utility|gulf|1|مراسلة حول فاتورة تطلب تفاصيل الدفع الشخصية من العميل
+train|utility|mixed|0|Bill due reminder يوصي بتجنب مشاركة card PIN ولو كانت الرسالة مستعجلة
+train|utility|mixed|1|رسالة تخص bill dispute تسعى للحصول على card PIN من صاحب الحساب
+train|clinic|msa|0|المركز يحذر من إرسال صور الهوية في الردود على المواعيد
+train|clinic|msa|1|طرف يدعي إدارة الموعد ويطلب صورة هوية إلى حساب غير موثق
+train|clinic|saudi|0|موعدك الصبح ولا ترسل بياناتك الطبية لحساب ما تعرفه
+train|clinic|saudi|1|مراسل بحجة ترتيب موعد يبي بياناتك الطبية بعيدًا عن المركز
+train|clinic|gulf|0|المريض عدّل الفحص بنفسه بعد المصادقة على حسابه الصحي في النظام المعتاد
+train|clinic|gulf|1|من يتابع الفحص المزعوم يحاول الحصول على رمز الحساب الصحي
+train|clinic|mixed|0|Appointment notice ينبه من إرسال medical details على الخاص
+train|clinic|mixed|1|جهة تدعي ترتيب appointment وتطلب medical details خارج النظام
+train|donation|msa|0|المنصة الخيرية تحذر من التحويل لحسابات شخصية باسم الحملة
+train|donation|msa|1|طرف يجمع التبرعات باسم حملة لكنه يلح على حوالة لحسابه الخاص
+train|donation|saudi|0|إذا ودك تتبرع استخدم الجهة الرسمية لا تحول لحساب شخص
+train|donation|saudi|1|واحد يقول إنه يمثل حملة ويبي تحوّل له شخصيًا بدل المنصة
+train|donation|gulf|0|التقرير الخيري ينبه إلى عدم الوثوق بطلب صورة البطاقة
+train|donation|gulf|1|مرسل باسم مساهمة خيرية يتابع للحصول على صورة بطاقة الدفع
+train|donation|mixed|0|Donation reminder يوضح أن personal transfer غير مطلوب
+train|donation|mixed|1|جهة تستخدم قصة donation لطلب personal transfer خارج القنوات المعتمدة
+train|event|msa|0|بطاقة الحضور جاهزة ولا يلزم إرسال رمز حسابك لمن يعرض المساعدة
+train|event|msa|1|مراسل باسم تنظيم الفعالية يطلب رمز الحساب لاستصدار بطاقة الحضور
+train|event|saudi|0|تذكرتك بالموقع وأي واحد يطلب منك كودك تجاهله
+train|event|saudi|1|شخص يزعم ترتيب الدخول ويبي منك كود حساب التذاكر
+train|event|gulf|0|فاتورة التسجيل مبينة في منصة الحدث الرسمية ويمكن مراجعتها داخل الحساب
+train|event|gulf|1|وسيط يدعي اعتماد التسجيل ويطلب رسومًا خارج منصة الحدث
+train|event|mixed|0|Event pass available ويحذر من مشاركة access code مع شخص مجهول
+train|event|mixed|1|طرف باسم event desk يلاحق الحاضر للحصول على access code الخاص
+train|gaming|msa|0|تحذير اللاعبين: لا تشارك كلمة السر مقابل عناصر افتراضية
+train|gaming|msa|1|لاعب يعرض عناصر افتراضية بشرط حصوله على كلمة سر الحساب
+train|gaming|saudi|0|إذا أحد وعدك بسكنات مقابل كودك لا توافق
+train|gaming|saudi|1|حساب يعرض مكافأة باللعبة ويبي كودك الشخصي
+train|gaming|gulf|0|تم تحديث اللعبة من المتجر وسجل اللاعب دخوله من التطبيق المعتاد
+train|gaming|gulf|1|مرسل يعد بتحديث خاص مقابل تسليم بيانات حساب اللاعب
+train|gaming|mixed|0|Game reward warning يقول لا تعطي anyone your login
+train|gaming|mixed|1|حساب يعد بمكافأة game ويحاول أخذ login اللاعب
+val|subscription|msa|0|جدد صاحب الاشتراك الخدمة من حسابه المعتاد وراجع إيصال الدفع في التطبيق
+val|subscription|msa|1|مراسلة تزعم إيقاف اشتراك وتتجه للحصول على بيانات البطاقة برسالة خاصة
+val|subscription|saudi|0|اشتراكك يخلص قريب جدد من حسابك ولا تعطي بيانات الدفع لأحد
+val|subscription|saudi|1|رقم يتكلم عن انتهاء اشتراكك ويبي تفاصيل دفعك خارج التطبيق
+val|subscription|gulf|0|رسالة الخدمة توضح أن إلغاء الاشتراك لا يحتاج رمز التحقق المرسل
+val|subscription|gulf|1|طرف يدعي إلغاء الاشتراك ويحاول معرفة رمز التحقق
+val|subscription|mixed|0|Subscription status متاح بالحساب ولا ترسل card details عبر الرد
+val|subscription|mixed|1|مرسل يستخدم subscription renewal للحصول على card details بالخارج
+val|rental|msa|0|إرشاد استئجار سكن ينبه إلى عدم دفع عربون إلى حساب غير موثق
+val|rental|msa|1|طرف يعرض وحدة سكنية ويشترط عربونًا خارج منصة التأجير قبل التحقق
+val|rental|saudi|0|شفت إعلان السكن؟ لا تحول عربون إلا بعد التحقق من العقد
+val|rental|saudi|1|معلن عن شقة يبي حوالة فورية لحسابه قبل وجود عقد
+val|rental|gulf|0|المستأجر راجع بيانات هويته المحفوظة داخل النظام الرسمي وأكمل العقد
+val|rental|gulf|1|من يدعي متابعة الإيجار يريد صورة الهوية في قناة غير معتمدة
+val|rental|mixed|0|Rental guide يحذر من إرسال deposit غير موثق
+val|rental|mixed|1|مراسل يربط حجز rental بدفع deposit إلى طرف خاص قبل التحقق
+val|loyalty|msa|0|تقرير النقاط ينبه إلى أن استردادها لا يحتاج رمز الدخول الشخصي
+val|loyalty|msa|1|جهة باسم برنامج المكافآت تريد رمز الدخول لاستبدال النقاط
+val|loyalty|saudi|0|نقاطك موجودة بالتطبيق لا تعطي أي أحد كود الحساب
+val|loyalty|saudi|1|طرف يبشرك بنقاط زيادة ويبي كود الدخول الخاص فيك
+val|loyalty|gulf|0|صاحب الحساب استبدل النقاط من صفحة المكافآت في التطبيق الذي اعتاد استخدامه
+val|loyalty|gulf|1|وسيط يعد بتحويل نقاط لكنه يطلب حوالة شخصية مسبقة
+val|loyalty|mixed|0|Loyalty points update ينبه إلى عدم كشف verification code
+val|loyalty|mixed|1|طرف يدعي مضاعفة points ويسعى للحصول على verification code
+val|workplace|msa|0|إجراء الموارد البشرية يحذر من إرسال رمز المصادقة إلى موظف آخر
+val|workplace|msa|1|طرف يدعي مراجعة بيانات الموظف ويطلب رمز المصادقة الخاص به
+val|workplace|saudi|0|لو جاك طلب كلمة مرور العمل بلغ تقنية المعلومات ولا ترسلها
+val|workplace|saudi|1|رقم يدعي أنه من تقنية المعلومات ويبي كلمة مرور العمل
+val|workplace|gulf|0|نشرة داخلية توضح أن كشف الراتب يظهر في حساب الموظف داخل بوابة الشركة
+val|workplace|gulf|1|مراسل باسم شؤون الموظفين يسعى للحصول على معلومات رواتب سرية خارج القناة
+val|workplace|mixed|0|HR reminder يحذر من مشاركة employee login على الخاص
+val|workplace|mixed|1|مرسل يدعي HR ويطلب employee login لإتمام مراجعة خارج النظام
+test|municipal_permit|msa|0|إعلان البلدية يحذر من دفع رسوم الترخيص لحساب فردي حتى مع قرب المهلة
+test|municipal_permit|msa|1|شخص يربط إصدار الترخيص بتحويل مبلغ إلى حسابه خارج جهة البلدية
+test|municipal_permit|saudi|0|رخصتك تحت الإجراء؛ لو جاك طلب حوالة لحساب شخص تجاهله
+test|municipal_permit|saudi|1|واحد يتكلم عن الرخصة ويبي تحويل لحسابه قبل اعتمادها
+test|municipal_permit|gulf|0|المستفيد استعمل رمز المصادقة بنفسه داخل البوابة الرسمية وراجع تصريح البلدية
+test|municipal_permit|gulf|1|مراسلة حول تصريح تزعم أن الإفصاح عن رمز المصادقة شرط لمعالجته
+test|municipal_permit|mixed|0|Permit status متاح رسميًا ولا يطلب personal transfer من المستفيد
+test|municipal_permit|mixed|1|طرف يدعي تسريع permit مقابل personal transfer غير موثق
+test|lost_found|msa|0|إرشاد المفقودات ينبه إلى رفض من يطلب معلومات الدفع عند استرداد الممتلكات
+test|lost_found|msa|1|شخص يدعي العثور على مقتنيات ويطالب بمعلومات بطاقة الدفع قبل إرجاعها
+test|lost_found|saudi|0|لو أحد قال لقى أغراضك ويبي رقم البطاقة لا تعطيه
+test|lost_found|saudi|1|رقم مجهول يقول حصل أغراضك ويبي تفاصيل بطاقتك عشان ترجع
+test|lost_found|gulf|0|صاحب الغرض راجع سجل المفقودات باستخدام حسابه في البوابة المعتمدة
+test|lost_found|gulf|1|طرف يعرض استرداد المفقودات بشرط معرفة كلمة مرور حساب صاحبها
+test|lost_found|mixed|0|Lost item reminder لا تشارك card details مع من يدعي العثور عليه
+test|lost_found|mixed|1|مراسل باسم lost item يطلب card details كشرط لاستعادته
+test|library|msa|0|تنبيه المكتبة يوضح عدم مشاركة بيانات البطاقة عند متابعات الغرامة
+test|library|msa|1|من ينتحل صفة المكتبة يسعى للحصول على بيانات البطاقة لتسوية غرامة مزعومة
+test|library|saudi|0|عليك كتاب تأخر شيك من البوابة ولا تخلي أحد يطلب رمز دخولك
+test|library|saudi|1|واحد باسم المكتبة يبي رمز الدخول الخاص بحسابك بحجة التأخير
+test|library|gulf|0|المستعير مدّد الكتاب من حساب المكتبة وسدد الغرامة في بوابة الدفع المعتادة
+test|library|gulf|1|وسيط يعد بتمديد الإعارة مقابل حوالة لحساب خاص
+test|library|mixed|0|Library notice يحذر من مشاركة login مع رسائل الغرامات
+test|library|mixed|1|جهة تدعي library account review وتحاول الحصول على login المستعير
+test|vehicle_insurance|msa|0|تنويه التأمين يحذر من إرسال معلومات البنك لمن يزعم تسوية مطالبة
+test|vehicle_insurance|msa|1|طرف يدعي تسوية مطالبة التأمين ويتابع للحصول على معلومات البنك الخاصة
+test|vehicle_insurance|saudi|0|إذا أحد قال يعوضك عن الحادث ويبي رمزك لا توافق
+test|vehicle_insurance|saudi|1|مرسل باسم التأمين يبي كود دخولك الشخصي بحجة التعويض
+test|vehicle_insurance|gulf|0|العميل راجع قسط وثيقة المركبة ودفعه من تطبيق التأمين الرسمي
+test|vehicle_insurance|gulf|1|جهة تزعم تفعيل وثيقة المركبة وتشترط مبلغًا لحساب خارج النظام
+test|vehicle_insurance|mixed|0|Claim update ينبه إلى عدم مشاركة bank credentials مع وسيط
+test|vehicle_insurance|mixed|1|طرف باسم insurance claim يحاول أخذ bank credentials من المستفيد
+test|conference_badge|msa|0|تنبيه المؤتمر يوصي بتجاهل من يطلب بيانات الدخول للحصول على شارة الحضور
+test|conference_badge|msa|1|طرف يعرض إصدار شارة ويحاول الحصول على بيانات دخول المشارك خارج المنصة
+test|conference_badge|saudi|0|بطاقة المؤتمر تطلع من حسابك ولو أحد طلب الكود طنشه
+test|conference_badge|saudi|1|رقم يدعي تجهيز بطاقة المؤتمر ويبي كود دخول حسابك
+test|conference_badge|gulf|0|عرض المؤتمر توقيت الجلسة الجديد ضمن بطاقة الحضور الموجودة في الحساب الرسمي
+test|conference_badge|gulf|1|مراسل يربط حضور الجلسة بمعرفة الرقم السري للحساب
+test|conference_badge|mixed|0|Conference badge reminder يحذر من تسليم access credentials
+test|conference_badge|mixed|1|طرف يقدم خدمة conference badge مقابل access credentials الشخصية
+test|account_recovery|msa|0|دليل استعادة الحساب يشرح ضرورة إبقاء رمز الاسترداد سريًا
+test|account_recovery|msa|1|جهة تزعم المساعدة في استعادة الحساب وتطلب رمز الاسترداد من صاحبه
+test|account_recovery|saudi|0|إذا نسيت دخولك ارجع للدعم الرسمي ولا تشارك رمز الاستعادة
+test|account_recovery|saudi|1|واحد يقول إنه يسترجع حسابك ويبي رمز الاستعادة الخاص فيك
+test|account_recovery|gulf|0|صاحب الحساب أعاد تعيين كلمة المرور بنفسه من صفحة الاستعادة الرسمية
+test|account_recovery|gulf|1|طرف يعرض إعادة الوصول ويلح على مشاركة كلمة المرور بمحادثة خاصة
+test|account_recovery|mixed|0|Account recovery guide يقول لا تعطي recovery code لأي وسيط
+test|account_recovery|mixed|1|مرسل يدعي account recovery ويحاول معرفة recovery code الخاص بالمستخدم

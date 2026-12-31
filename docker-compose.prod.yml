@@ -132,6 +132,7 @@ services:
       <<: *app-environment
       # Exactly one proxy (the web service) sits in front of the API.
       TRUSTED_PROXY_COUNT: "1"
+      ENABLE_SOC_INCIDENTS: ${ENABLE_SOC_INCIDENTS:-false}
       WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
       GUNICORN_THREADS: ${GUNICORN_THREADS:-4}
     volumes:

@@ -84,6 +84,9 @@ def create_app(config_object: str | object | None = None) -> Flask:
     _register_blueprints(app)
     _register_error_handlers(app)
     _init_metrics(app)
+    from app.ml_shadow import init_shadow
+
+    init_shadow(app)
     _register_cli(app)
 
     return app
@@ -138,6 +141,10 @@ def _register_blueprints(app: Flask) -> None:
 
         app.register_blueprint(account_bp)
         app.register_blueprint(admin_bp)
+        if app.config.get("ENABLE_SOC_INCIDENTS", False):
+            from app.routes.soc_routes import soc_bp
+
+            app.register_blueprint(soc_bp)
 
 
 def _init_metrics(app: Flask) -> None:

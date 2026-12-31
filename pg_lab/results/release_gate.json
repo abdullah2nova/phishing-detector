@@ -1,0 +1,27 @@
+{
+  "status": "HOLD",
+  "candidate_sha256": "e30b7920fbac3e25700ef77a348fd0098f4934e9062828ddf555951fcfb58897",
+  "reasons": [
+    "no_independent_negative_ground_truth",
+    "no_verified_saudi_dialect_stratification",
+    "no_real_traffic_shadow_slo_or_privacy_review",
+    "calibration_reuses_prior_research_distribution",
+    "english_reported_positive_flag_rate_below_85_percent",
+    "arabic_coverage_below_90_percent",
+    "arabic_reported_positive_flag_rate_below_85_percent"
+  ],
+  "review_floors": {
+    "coverage": 0.9,
+    "reported_positive_flag_rate": 0.85
+  },
+  "allowed": [
+    "offline research",
+    "local synthetic fixture trials"
+  ],
+  "not_allowed_by_this_gate": [
+    "production decisions",
+    "automatic rollout",
+    "probability claims on real traffic"
+  ],
+  "production_promotion_allowed": false
+}

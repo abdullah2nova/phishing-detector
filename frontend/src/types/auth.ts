@@ -20,6 +20,9 @@ export type Permission =
   | 'history:read_own'
   | 'stats:read_own'
   | 'stats:read_global'
+  | 'incident:create'
+  | 'incident:read'
+  | 'incident:triage'
   | 'history:read_all'
   | 'users:read'
   | 'users:manage'
@@ -49,6 +52,7 @@ export interface AuthServerConfig {
   email_enabled: boolean
   require_email_verification: boolean
   password_min_length: number
+  soc_enabled?: boolean
 }
 
 /** GET /api/auth/session */

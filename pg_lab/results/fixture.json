@@ -1,0 +1,282 @@
+{
+  "versions": {
+    "python": "3.12.16",
+    "sklearn": "1.8.0",
+    "numpy": "2.3.5"
+  },
+  "seed": 42,
+  "split": {
+    "train": {
+      "n": 48,
+      "labels": {
+        "0": 24,
+        "1": 24
+      },
+      "groups": 12
+    },
+    "val": {
+      "n": 16,
+      "labels": {
+        "0": 8,
+        "1": 8
+      },
+      "groups": 4
+    },
+    "test": {
+      "n": 32,
+      "labels": {
+        "0": 16,
+        "1": 16
+      },
+      "groups": 8
+    }
+  },
+  "validation_f1": {
+    "Logistic Regression": 0.8421052631578947,
+    "Random Forest": 0.8,
+    "Linear SVM": 0.8421052631578947
+  },
+  "selected_on_validation": "Logistic Regression",
+  "results": {
+    "Logistic Regression": {
+      "all": {
+        "n": 32,
+        "tn": 12,
+        "fp": 4,
+        "fn": 3,
+        "tp": 13,
+        "accuracy": 0.78125,
+        "precision": 0.7647058823529411,
+        "recall": 0.8125,
+        "fpr": 0.25,
+        "f1": 0.7878787878787878
+      },
+      "ar": {
+        "n": 16,
+        "tn": 6,
+        "fp": 2,
+        "fn": 1,
+        "tp": 7,
+        "accuracy": 0.8125,
+        "precision": 0.7777777777777778,
+        "recall": 0.875,
+        "fpr": 0.25,
+        "f1": 0.8235294117647058
+      },
+      "en": {
+        "n": 16,
+        "tn": 6,
+        "fp": 2,
+        "fn": 2,
+        "tp": 6,
+        "accuracy": 0.75,
+        "precision": 0.75,
+        "recall": 0.75,
+        "fpr": 0.25,
+        "f1": 0.75
+      },
+      "latency_ms": {
+        "median": 0.5734245,
+        "p95": 1.7448706999999999
+      }
+    },
+    "Random Forest": {
+      "all": {
+        "n": 32,
+        "tn": 16,
+        "fp": 0,
+        "fn": 11,
+        "tp": 5,
+        "accuracy": 0.65625,
+        "precision": 1.0,
+        "recall": 0.3125,
+        "fpr": 0.0,
+        "f1": 0.47619047619047616
+      },
+      "ar": {
+        "n": 16,
+        "tn": 8,
+        "fp": 0,
+        "fn": 5,
+        "tp": 3,
+        "accuracy": 0.6875,
+        "precision": 1.0,
+        "recall": 0.375,
+        "fpr": 0.0,
+        "f1": 0.5454545454545454
+      },
+      "en": {
+        "n": 16,
+        "tn": 8,
+        "fp": 0,
+        "fn": 6,
+        "tp": 2,
+        "accuracy": 0.625,
+        "precision": 1.0,
+        "recall": 0.25,
+        "fpr": 0.0,
+        "f1": 0.4
+      },
+      "latency_ms": {
+        "median": 10.109816,
+        "p95": 14.2330254
+      }
+    },
+    "Linear SVM": {
+      "all": {
+        "n": 32,
+        "tn": 12,
+        "fp": 4,
+        "fn": 3,
+        "tp": 13,
+        "accuracy": 0.78125,
+        "precision": 0.7647058823529411,
+        "recall": 0.8125,
+        "fpr": 0.25,
+        "f1": 0.7878787878787878
+      },
+      "ar": {
+        "n": 16,
+        "tn": 6,
+        "fp": 2,
+        "fn": 1,
+        "tp": 7,
+        "accuracy": 0.8125,
+        "precision": 0.7777777777777778,
+        "recall": 0.875,
+        "fpr": 0.25,
+        "f1": 0.8235294117647058
+      },
+      "en": {
+        "n": 16,
+        "tn": 6,
+        "fp": 2,
+        "fn": 2,
+        "tp": 6,
+        "accuracy": 0.75,
+        "precision": 0.75,
+        "recall": 0.75,
+        "fpr": 0.25,
+        "f1": 0.75
+      },
+      "latency_ms": {
+        "median": 0.5919775,
+        "p95": 2.3015800499999997
+      }
+    },
+    "Current rules": {
+      "all": {
+        "n": 32,
+        "tn": 16,
+        "fp": 0,
+        "fn": 14,
+        "tp": 2,
+        "accuracy": 0.5625,
+        "precision": 1.0,
+        "recall": 0.125,
+        "fpr": 0.0,
+        "f1": 0.2222222222222222
+      },
+      "ar": {
+        "n": 16,
+        "tn": 8,
+        "fp": 0,
+        "fn": 6,
+        "tp": 2,
+        "accuracy": 0.625,
+        "precision": 1.0,
+        "recall": 0.25,
+        "fpr": 0.0,
+        "f1": 0.4
+      },
+      "en": {
+        "n": 16,
+        "tn": 8,
+        "fp": 0,
+        "fn": 8,
+        "tp": 0,
+        "accuracy": 0.5,
+        "precision": null,
+        "recall": 0.0,
+        "fpr": 0.0,
+        "f1": 0.0
+      },
+      "latency_ms": {
+        "median": 0.7688495,
+        "p95": 2.01389935
+      }
+    },
+    "Hybrid (OR)": {
+      "all": {
+        "n": 32,
+        "tn": 12,
+        "fp": 4,
+        "fn": 3,
+        "tp": 13,
+        "accuracy": 0.78125,
+        "precision": 0.7647058823529411,
+        "recall": 0.8125,
+        "fpr": 0.25,
+        "f1": 0.7878787878787878
+      },
+      "ar": {
+        "n": 16,
+        "tn": 6,
+        "fp": 2,
+        "fn": 1,
+        "tp": 7,
+        "accuracy": 0.8125,
+        "precision": 0.7777777777777778,
+        "recall": 0.875,
+        "fpr": 0.25,
+        "f1": 0.8235294117647058
+      },
+      "en": {
+        "n": 16,
+        "tn": 6,
+        "fp": 2,
+        "fn": 2,
+        "tp": 6,
+        "accuracy": 0.75,
+        "precision": 0.75,
+        "recall": 0.75,
+        "fpr": 0.25,
+        "f1": 0.75
+      },
+      "latency_ms": {
+        "median": 1.5634425,
+        "p95": 3.3453633499999995
+      }
+    }
+  },
+  "prediction_digest": "179929b779730e98301faef4ca9d3f726d190730328d5e0b5b450a6508397cad",
+  "paired_delta_f1": {
+    "Logistic Regression": {
+      "delta_f1": 0.5656565656565656,
+      "ci95": [
+        0.22499999999999998,
+        0.8666666666666667
+      ],
+      "resamples_used": 1000,
+      "test_groups": 8
+    },
+    "Hybrid (OR)": {
+      "delta_f1": 0.5656565656565656,
+      "ci95": [
+        0.22499999999999998,
+        0.8666666666666667
+      ],
+      "resamples_used": 1000,
+      "test_groups": 8
+    }
+  },
+  "dataset": "synthetic_fixture",
+  "provenance": {
+    "source": "Self-authored synthetic scenario descriptions"
+  },
+  "checkout_sha": null,
+  "baseline_flag": "MEDIUM/HIGH/CRITICAL",
+  "note": "Offline research only; no production model approval. Hybrid latency is the sum of measured component times.",
+  "reference_baseline_ref": "bebe0ded13de5ebe004975546ab732b047e755e2",
+  "engine_sha256": "a1cbd03973a1337396b47564c4695f720b25afa75d8b5327de20c0662e259cad"
+}

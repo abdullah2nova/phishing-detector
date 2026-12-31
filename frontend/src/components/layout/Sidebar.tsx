@@ -16,7 +16,7 @@ export function Sidebar({ open, onNavigate }: SidebarProps) {
   const auth = useAuth()
   const { t } = useI18n()
   // Hiding a link is cosmetic; the admin API refuses non-admins regardless.
-  const visible = NAV_ITEMS.filter((item) => !item.permission || auth.can(item.permission))
+  const visible = NAV_ITEMS.filter((item) => (!item.permission || auth.can(item.permission)) && (!item.requiresSoc || auth.config?.soc_enabled))
 
   return (
     <aside id="sidebar" className={`sidebar${open ? ' sidebar--open' : ''}`} aria-label={t('Primary')}>

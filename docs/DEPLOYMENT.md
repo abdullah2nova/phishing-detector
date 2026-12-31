@@ -7,9 +7,11 @@ in [DATABASE_OPERATIONS.md](DATABASE_OPERATIONS.md); the component overview
 in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 > **Status.** The images, the compose stack and the procedures below are
-> tested in CI and on throwaway local databases. Phishing Guard has **not**
-> been deployed publicly, load-tested or externally audited. Passing tests do
-> not make a public launch safe on their own; § 8 lists what is still needed.
+> validated on disposable CI stacks, including short normal, saturation and
+> database-partition load smoke tests. Phishing Guard has **not** been publicly
+> deployed, externally audited or benchmarked on the intended hosting platform.
+> See [PROJECT_CLOSEOUT.md](PROJECT_CLOSEOUT.md) for the observed outcomes;
+> § 8 lists what is still needed.
 
 ## 1. What runs in production
 

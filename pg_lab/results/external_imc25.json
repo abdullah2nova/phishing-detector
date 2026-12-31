@@ -1,0 +1,87 @@
+{
+  "source": "Agarwal, Papasavva, Suarez-Tangil and Vasek (2025), ACM IMC, DOI 10.1145/3730567.3764431",
+  "source_url": "https://github.com/reportsmishing/Smishing-Dataset-IMC25",
+  "license": "CC BY 4.0",
+  "source_git_blob": "c16a7d40c19624ffa8c63ad4872fbb0c62d6faa6",
+  "source_total": 33869,
+  "source_language_counts": {
+    "english": 22078,
+    "arabic": 58
+  },
+  "sampling": "all Arabic, every 11th English entry from the first, before model evaluation",
+  "sample_sha256": "3662722282006ecba3d0718d780da9f7ccd06ab0315b5b0e6bf10ab1e624be20",
+  "sample_source_check": "full Git blob verified externally",
+  "prior_source_sha256": "649844f1c62a6b27e145eaf17a65f7010c56c390e11a794ea8329993a05ba71e",
+  "model_sha256": "e30b7920fbac3e25700ef77a348fd0098f4934e9062828ddf555951fcfb58897",
+  "limitations": [
+    "Reported smishing positives only (no verified negatives); flag rate is not precision, F1, or production accuracy.",
+    "Language labels are from source authors, not independently adjudicated; Arabic subset is small and not verified Saudi dialect.",
+    "Authors redacted PII including URLs; we further mask URL/email/numbers. Existing rules are not evaluated on original unmasked inputs.",
+    "Exact and hashed cosine >=0.85 overlap with prior audited corpus excluded; campaign independence not proven.",
+    "No training or threshold selection on these data. Cluster intervals conditional on heuristic template groups."
+  ],
+  "results": {
+    "english": {
+      "audit": {
+        "sampled": 2008,
+        "duplicates": 275,
+        "invalid_length": 1,
+        "prior_corpus_overlap": 7,
+        "retained": 1725
+      },
+      "template_groups": 1414,
+      "current_rules": {
+        "flagged": 256,
+        "n": 1725,
+        "reported_positive_flag_rate": 0.14840579710144927,
+        "cluster_bootstrap_ci95": [
+          0.12520901664303175,
+          0.1720434477928053
+        ]
+      },
+      "candidate": {
+        "covered": 1723,
+        "abstained": 2,
+        "flagged": 1130,
+        "coverage": 0.998840579710145,
+        "conditional_positive_flag_rate": 0.6558328496807894,
+        "all_positive_flag_rate": 0.6550724637681159,
+        "cluster_bootstrap_ci95_all": [
+          0.6253249309234891,
+          0.6868530844681107
+        ]
+      }
+    },
+    "arabic": {
+      "audit": {
+        "sampled": 58,
+        "duplicates": 3,
+        "prior_corpus_overlap": 0,
+        "retained": 55
+      },
+      "template_groups": 53,
+      "current_rules": {
+        "flagged": 5,
+        "n": 55,
+        "reported_positive_flag_rate": 0.09090909090909091,
+        "cluster_bootstrap_ci95": [
+          0.03508771929824561,
+          0.17543859649122806
+        ]
+      },
+      "candidate": {
+        "covered": 1,
+        "abstained": 54,
+        "flagged": 0,
+        "coverage": 0.01818181818181818,
+        "conditional_positive_flag_rate": 0.0,
+        "all_positive_flag_rate": 0.0,
+        "cluster_bootstrap_ci95_all": [
+          0.0,
+          0.0
+        ]
+      }
+    }
+  },
+  "production_promotion_allowed": false
+}

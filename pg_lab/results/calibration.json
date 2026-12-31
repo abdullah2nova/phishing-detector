@@ -1,0 +1,273 @@
+{
+  "source_sha256": "649844f1c62a6b27e145eaf17a65f7010c56c390e11a794ea8329993a05ba71e",
+  "model_sha256": "e30b7920fbac3e25700ef77a348fd0098f4934e9062828ddf555951fcfb58897",
+  "method": "one-dimensional logistic mapping fit on existing validation margins only",
+  "limitations": [
+    "Reuses Phase 2/3 validation and held-out corpus; not a fresh independent calibration assessment.",
+    "Reported held-out results are descriptive within this research distribution; unknown real traffic base rate.",
+    "No coefficients exported, no live probability or threshold change."
+  ],
+  "results": {
+    "val": {
+      "abstained": 21,
+      "unfitted_sigmoid_reference_not_probability": {
+        "n": 1033,
+        "brier": 0.04366439174716806,
+        "log_loss": 0.21550699582282565,
+        "ece_10bins": 0.17891705480062248,
+        "bins": [
+          {
+            "bin": 0,
+            "n": 127,
+            "mean_prediction": 0.08271748864163847,
+            "observed_fraction": 0.0
+          },
+          {
+            "bin": 1,
+            "n": 528,
+            "mean_prediction": 0.14689451238111448,
+            "observed_fraction": 0.0
+          },
+          {
+            "bin": 2,
+            "n": 206,
+            "mean_prediction": 0.24015071307839472,
+            "observed_fraction": 0.0
+          },
+          {
+            "bin": 3,
+            "n": 56,
+            "mean_prediction": 0.33610540456447513,
+            "observed_fraction": 0.0
+          },
+          {
+            "bin": 4,
+            "n": 15,
+            "mean_prediction": 0.44129242724480033,
+            "observed_fraction": 0.0
+          },
+          {
+            "bin": 5,
+            "n": 18,
+            "mean_prediction": 0.5636345132618712,
+            "observed_fraction": 0.4444444444444444
+          },
+          {
+            "bin": 6,
+            "n": 24,
+            "mean_prediction": 0.6472300615070004,
+            "observed_fraction": 0.9166666666666666
+          },
+          {
+            "bin": 7,
+            "n": 42,
+            "mean_prediction": 0.7516025567366865,
+            "observed_fraction": 1.0
+          },
+          {
+            "bin": 8,
+            "n": 17,
+            "mean_prediction": 0.8353549602182515,
+            "observed_fraction": 1.0
+          }
+        ]
+      },
+      "fitted_sigmoid": {
+        "n": 1033,
+        "brier": 0.006116046415175197,
+        "log_loss": 0.022616613348196125,
+        "ece_10bins": 0.0090089747169456,
+        "bins": [
+          {
+            "bin": 0,
+            "n": 924,
+            "mean_prediction": 0.0022279980144467924,
+            "observed_fraction": 0.0
+          },
+          {
+            "bin": 1,
+            "n": 7,
+            "mean_prediction": 0.13149953616628005,
+            "observed_fraction": 0.0
+          },
+          {
+            "bin": 2,
+            "n": 3,
+            "mean_prediction": 0.25244567472238505,
+            "observed_fraction": 0.3333333333333333
+          },
+          {
+            "bin": 3,
+            "n": 2,
+            "mean_prediction": 0.37099770005081745,
+            "observed_fraction": 0.0
+          },
+          {
+            "bin": 4,
+            "n": 5,
+            "mean_prediction": 0.43670737197269843,
+            "observed_fraction": 0.4
+          },
+          {
+            "bin": 5,
+            "n": 4,
+            "mean_prediction": 0.5639018079396716,
+            "observed_fraction": 0.5
+          },
+          {
+            "bin": 6,
+            "n": 10,
+            "mean_prediction": 0.653075482637102,
+            "observed_fraction": 0.6
+          },
+          {
+            "bin": 7,
+            "n": 9,
+            "mean_prediction": 0.7611220368861544,
+            "observed_fraction": 1.0
+          },
+          {
+            "bin": 8,
+            "n": 4,
+            "mean_prediction": 0.8727776824204527,
+            "observed_fraction": 1.0
+          },
+          {
+            "bin": 9,
+            "n": 65,
+            "mean_prediction": 0.9736345272027457,
+            "observed_fraction": 1.0
+          }
+        ]
+      }
+    },
+    "test": {
+      "abstained": 23,
+      "unfitted_sigmoid_reference_not_probability": {
+        "n": 1031,
+        "brier": 0.048610204819524515,
+        "log_loss": 0.22903346155289875,
+        "ece_10bins": 0.18664798239927693,
+        "bins": [
+          {
+            "bin": 0,
+            "n": 105,
+            "mean_prediction": 0.08443993140011576,
+            "observed_fraction": 0.0
+          },
+          {
+            "bin": 1,
+            "n": 526,
+            "mean_prediction": 0.14741555470243853,
+            "observed_fraction": 0.0
+          },
+          {
+            "bin": 2,
+            "n": 191,
+            "mean_prediction": 0.24323717493311414,
+            "observed_fraction": 0.0
+          },
+          {
+            "bin": 3,
+            "n": 81,
+            "mean_prediction": 0.3409965570643411,
+            "observed_fraction": 0.0
+          },
+          {
+            "bin": 4,
+            "n": 34,
+            "mean_prediction": 0.4357702810433942,
+            "observed_fraction": 0.11764705882352941
+          },
+          {
+            "bin": 5,
+            "n": 15,
+            "mean_prediction": 0.5566891858196629,
+            "observed_fraction": 0.4666666666666667
+          },
+          {
+            "bin": 6,
+            "n": 25,
+            "mean_prediction": 0.651216931910556,
+            "observed_fraction": 0.96
+          },
+          {
+            "bin": 7,
+            "n": 36,
+            "mean_prediction": 0.7543654160919457,
+            "observed_fraction": 1.0
+          },
+          {
+            "bin": 8,
+            "n": 18,
+            "mean_prediction": 0.8211486287207306,
+            "observed_fraction": 1.0
+          }
+        ]
+      },
+      "fitted_sigmoid": {
+        "n": 1031,
+        "brier": 0.007968254172163892,
+        "log_loss": 0.029435187980409935,
+        "ece_10bins": 0.007473579984609526,
+        "bins": [
+          {
+            "bin": 0,
+            "n": 924,
+            "mean_prediction": 0.003990417519802329,
+            "observed_fraction": 0.0021645021645021645
+          },
+          {
+            "bin": 1,
+            "n": 12,
+            "mean_prediction": 0.12631343464277298,
+            "observed_fraction": 0.08333333333333333
+          },
+          {
+            "bin": 2,
+            "n": 3,
+            "mean_prediction": 0.24782490215108574,
+            "observed_fraction": 0.3333333333333333
+          },
+          {
+            "bin": 3,
+            "n": 4,
+            "mean_prediction": 0.36492640541279936,
+            "observed_fraction": 0.5
+          },
+          {
+            "bin": 5,
+            "n": 9,
+            "mean_prediction": 0.5569142918387749,
+            "observed_fraction": 0.5555555555555556
+          },
+          {
+            "bin": 6,
+            "n": 3,
+            "mean_prediction": 0.6756782913730031,
+            "observed_fraction": 0.6666666666666666
+          },
+          {
+            "bin": 7,
+            "n": 7,
+            "mean_prediction": 0.7364706743319814,
+            "observed_fraction": 1.0
+          },
+          {
+            "bin": 8,
+            "n": 10,
+            "mean_prediction": 0.8587286467141689,
+            "observed_fraction": 1.0
+          },
+          {
+            "bin": 9,
+            "n": 59,
+            "mean_prediction": 0.9761211529656979,
+            "observed_fraction": 1.0
+          }
+        ]
+      }
+    }
+  },
+  "production_promotion_allowed": false
+}

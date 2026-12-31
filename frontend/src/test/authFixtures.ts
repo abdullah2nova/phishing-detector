@@ -9,8 +9,10 @@ const USER_PERMISSIONS: Permission[] = [
   'analysis:create',
   'history:read_own',
   'stats:read_own',
+  'incident:create',
+  'incident:read',
 ]
-const ANALYST_PERMISSIONS: Permission[] = [...USER_PERMISSIONS, 'stats:read_global']
+const ANALYST_PERMISSIONS: Permission[] = [...USER_PERMISSIONS, 'stats:read_global', 'incident:triage']
 const ADMIN_PERMISSIONS: Permission[] = [
   ...ANALYST_PERMISSIONS,
   'history:read_all',

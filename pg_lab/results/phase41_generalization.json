@@ -1,0 +1,481 @@
+{
+  "schema": "pg-phase41-v1",
+  "versions": {
+    "python": "3.12.16",
+    "numpy": "2.3.5",
+    "sklearn": "1.8.0"
+  },
+  "provenance": {
+    "aux_source": "Nahapetyan et al., IEEE S&P 2024, DOI 10.1109/SP54263.2024.00169",
+    "aux_url": "https://github.com/wspr-ncsu/sms-phishing",
+    "aux_blob": "cc997c305ea6fba930fdeb314b80a35688f8869c",
+    "aux_sample_sha256": "2018a6cd7c44513483796ee0b20ab3c48151e2c0d991e1e3e9112258051c23c4",
+    "aux_full_blob_verified_at_intake": true,
+    "aux_parsed_records": 68029,
+    "aux_latin_eligible_records": 40600,
+    "aux_unique_masked_latin": 15466,
+    "aux_arabic_eligible_records": 0,
+    "imc_sample_sha256": "3662722282006ecba3d0718d780da9f7ccd06ab0315b5b0e6bf10ab1e624be20",
+    "baseline_sha256": "e30b7920fbac3e25700ef77a348fd0098f4934e9062828ddf555951fcfb58897",
+    "prior_sha256": "649844f1c62a6b27e145eaf17a65f7010c56c390e11a794ea8329993a05ba71e",
+    "arabic_sha256": "65d18faacf896ba838857b75e9da3dd39cb88d8eb71ec7a818493b7c4ca765b9"
+  },
+  "limitations": [
+    "No new verified native Arabic smishing training data. Transfer is rule-derived + small synthetic Arabic TRAIN fixtures, not a native Arabic classifier.",
+    "Auxiliary positives only; prior ham differs in source. Source and URL-placeholder confounding are possible.",
+    "IMC25 challenge and prior test were observed in earlier phases; reuse is diagnostic, not independent prospective validation.",
+    "Exact and cosine >=0.85 overlap exclusions are heuristic; campaign independence is not guaranteed.",
+    "Arabic source ham and IMC Arabic positives reported separately. Arabic F1/precision/accuracy cannot be estimated across these sources.",
+    "Masked input, no live requests, no new runtime artifact or model promotion."
+  ],
+  "auxiliary_audit": {
+    "sampled": 2400,
+    "exact_duplicate": 457,
+    "prior_overlap_excluded": 9,
+    "reused_challenge_overlap_excluded": 1,
+    "arabic_source_overlap_excluded": 1,
+    "fixture_overlap_excluded": 0,
+    "within_source_template_excluded": 1576,
+    "retained": 356
+  },
+  "train_counts_svm": {
+    "prior_negative": 2799,
+    "prior_positive": 267,
+    "aux_positive": 356
+  },
+  "train_counts_transfer": {
+    "prior_negative": 2799,
+    "prior_positive": 267,
+    "aux_positive": 356,
+    "fixture_negative": 12,
+    "fixture_positive": 12
+  },
+  "evidence_feature_names": [
+    "risk_score",
+    "category:message_intent",
+    "category:social_engineering",
+    "category:credential_harvesting",
+    "category:financial_manipulation",
+    "category:brand_impersonation",
+    "category:url_structure",
+    "category:domain_reputation",
+    "category:consistency",
+    "category:obfuscation",
+    "category:contradiction",
+    "goal:credentials",
+    "goal:personal_data",
+    "goal:gift_cards",
+    "goal:money_transfer",
+    "goal:payment",
+    "goal:remote_access",
+    "goal:install",
+    "goal:visit_link",
+    "goal:contact",
+    "risk_groups",
+    "mitigation_groups",
+    "protective_advice",
+    "awareness_context",
+    "request_count",
+    "claim_count"
+  ],
+  "latin_binary": {
+    "val": {
+      "rules": {
+        "n": 1033,
+        "tn": 942,
+        "fp": 2,
+        "fn": 70,
+        "tp": 19,
+        "accuracy": 0.9303000968054211,
+        "precision": 0.9047619047619048,
+        "recall": 0.21348314606741572,
+        "fpr": 0.00211864406779661,
+        "f1": 0.34545454545454546
+      },
+      "phase3": {
+        "n": 1033,
+        "tn": 932,
+        "fp": 12,
+        "fn": 0,
+        "tp": 89,
+        "accuracy": 0.9883833494675702,
+        "precision": 0.8811881188118812,
+        "recall": 1.0,
+        "fpr": 0.012711864406779662,
+        "f1": 0.9368421052631579
+      },
+      "source_balanced_svm": {
+        "n": 1033,
+        "tn": 929,
+        "fp": 15,
+        "fn": 0,
+        "tp": 89,
+        "accuracy": 0.9854791868344628,
+        "precision": 0.8557692307692307,
+        "recall": 1.0,
+        "fpr": 0.015889830508474576,
+        "f1": 0.9222797927461139
+      },
+      "bilingual_evidence_transfer": {
+        "n": 1033,
+        "tn": 932,
+        "fp": 12,
+        "fn": 39,
+        "tp": 50,
+        "accuracy": 0.9506292352371732,
+        "precision": 0.8064516129032258,
+        "recall": 0.5617977528089888,
+        "fpr": 0.012711864406779662,
+        "f1": 0.6622516556291391
+      }
+    },
+    "test": {
+      "rules": {
+        "n": 1031,
+        "tn": 935,
+        "fp": 7,
+        "fn": 73,
+        "tp": 16,
+        "accuracy": 0.9224054316197866,
+        "precision": 0.6956521739130435,
+        "recall": 0.1797752808988764,
+        "fpr": 0.0074309978768577496,
+        "f1": 0.2857142857142857
+      },
+      "phase3": {
+        "n": 1031,
+        "tn": 933,
+        "fp": 9,
+        "fn": 4,
+        "tp": 85,
+        "accuracy": 0.9873908826382153,
+        "precision": 0.9042553191489362,
+        "recall": 0.9550561797752809,
+        "fpr": 0.009554140127388535,
+        "f1": 0.9289617486338798
+      },
+      "source_balanced_svm": {
+        "n": 1031,
+        "tn": 919,
+        "fp": 23,
+        "fn": 0,
+        "tp": 89,
+        "accuracy": 0.9776915615906887,
+        "precision": 0.7946428571428571,
+        "recall": 1.0,
+        "fpr": 0.024416135881104035,
+        "f1": 0.8855721393034826
+      },
+      "bilingual_evidence_transfer": {
+        "n": 1031,
+        "tn": 915,
+        "fp": 27,
+        "fn": 34,
+        "tp": 55,
+        "accuracy": 0.9408341416100873,
+        "precision": 0.6707317073170732,
+        "recall": 0.6179775280898876,
+        "fpr": 0.028662420382165606,
+        "f1": 0.6432748538011696
+      }
+    }
+  },
+  "imc25_reused_positive_only": {
+    "english": {
+      "audit": {
+        "sampled": 2008,
+        "duplicates": 275,
+        "invalid_length": 1,
+        "prior_overlap": 7,
+        "retained": 1725
+      },
+      "models": {
+        "rules": {
+          "n": 1725,
+          "covered": 1725,
+          "abstained": 0,
+          "flagged": 256,
+          "coverage": 1.0,
+          "positive_flag_rate": 0.14840579710144927,
+          "conditional_flag_rate": 0.14840579710144927,
+          "cluster_ci95_all": [
+            0.12520901664303175,
+            0.1720434477928053
+          ]
+        },
+        "phase3": {
+          "n": 1725,
+          "covered": 1723,
+          "abstained": 2,
+          "flagged": 1130,
+          "coverage": 0.998840579710145,
+          "positive_flag_rate": 0.6550724637681159,
+          "conditional_flag_rate": 0.6558328496807894,
+          "cluster_ci95_all": [
+            0.6253249309234891,
+            0.6868530844681107
+          ]
+        },
+        "source_balanced_svm": {
+          "n": 1725,
+          "covered": 1723,
+          "abstained": 2,
+          "flagged": 1379,
+          "coverage": 0.998840579710145,
+          "positive_flag_rate": 0.7994202898550725,
+          "conditional_flag_rate": 0.800348229831689,
+          "cluster_ci95_all": [
+            0.774773456897506,
+            0.8236666097802141
+          ]
+        },
+        "bilingual_evidence_transfer": {
+          "n": 1725,
+          "covered": 1725,
+          "abstained": 0,
+          "flagged": 965,
+          "coverage": 1.0,
+          "positive_flag_rate": 0.5594202898550724,
+          "conditional_flag_rate": 0.5594202898550724,
+          "cluster_ci95_all": [
+            0.5222753591966657,
+            0.5943041469750785
+          ]
+        }
+      }
+    },
+    "arabic": {
+      "audit": {
+        "sampled": 58,
+        "duplicates": 3,
+        "prior_overlap": 0,
+        "retained": 55
+      },
+      "models": {
+        "rules": {
+          "n": 55,
+          "covered": 55,
+          "abstained": 0,
+          "flagged": 5,
+          "coverage": 1.0,
+          "positive_flag_rate": 0.09090909090909091,
+          "conditional_flag_rate": 0.09090909090909091,
+          "cluster_ci95_all": [
+            0.03508771929824561,
+            0.17543859649122806
+          ]
+        },
+        "phase3": {
+          "n": 55,
+          "covered": 1,
+          "abstained": 54,
+          "flagged": 0,
+          "coverage": 0.01818181818181818,
+          "positive_flag_rate": 0.0,
+          "conditional_flag_rate": 0.0,
+          "cluster_ci95_all": [
+            0.0,
+            0.0
+          ]
+        },
+        "source_balanced_svm": {
+          "n": 55,
+          "covered": 1,
+          "abstained": 54,
+          "flagged": 0,
+          "coverage": 0.01818181818181818,
+          "positive_flag_rate": 0.0,
+          "conditional_flag_rate": 0.0,
+          "cluster_ci95_all": [
+            0.0,
+            0.0
+          ]
+        },
+        "bilingual_evidence_transfer": {
+          "n": 55,
+          "covered": 55,
+          "abstained": 0,
+          "flagged": 26,
+          "coverage": 1.0,
+          "positive_flag_rate": 0.4727272727272727,
+          "conditional_flag_rate": 0.4727272727272727,
+          "cluster_ci95_all": [
+            0.3333333333333333,
+            0.6206896551724138
+          ]
+        }
+      }
+    }
+  },
+  "arabic_ham_negative_only": {
+    "val": {
+      "rules": {
+        "n": 61,
+        "covered": 61,
+        "abstained": 0,
+        "flagged": 0,
+        "coverage": 1.0,
+        "negative_flag_rate": 0.0,
+        "conditional_flag_rate": 0.0,
+        "cluster_ci95_all": [
+          0.0,
+          0.0
+        ]
+      },
+      "phase3": {
+        "n": 61,
+        "covered": 0,
+        "abstained": 61,
+        "flagged": 0,
+        "coverage": 0.0,
+        "negative_flag_rate": 0.0,
+        "conditional_flag_rate": null,
+        "cluster_ci95_all": [
+          0.0,
+          0.0
+        ]
+      },
+      "source_balanced_svm": {
+        "n": 61,
+        "covered": 0,
+        "abstained": 61,
+        "flagged": 0,
+        "coverage": 0.0,
+        "negative_flag_rate": 0.0,
+        "conditional_flag_rate": null,
+        "cluster_ci95_all": [
+          0.0,
+          0.0
+        ]
+      },
+      "bilingual_evidence_transfer": {
+        "n": 61,
+        "covered": 61,
+        "abstained": 0,
+        "flagged": 1,
+        "coverage": 1.0,
+        "negative_flag_rate": 0.01639344262295082,
+        "conditional_flag_rate": 0.01639344262295082,
+        "cluster_ci95_all": [
+          0.0,
+          0.04918032786885246
+        ]
+      }
+    },
+    "test": {
+      "rules": {
+        "n": 61,
+        "covered": 61,
+        "abstained": 0,
+        "flagged": 0,
+        "coverage": 1.0,
+        "negative_flag_rate": 0.0,
+        "conditional_flag_rate": 0.0,
+        "cluster_ci95_all": [
+          0.0,
+          0.0
+        ]
+      },
+      "phase3": {
+        "n": 61,
+        "covered": 0,
+        "abstained": 61,
+        "flagged": 0,
+        "coverage": 0.0,
+        "negative_flag_rate": 0.0,
+        "conditional_flag_rate": null,
+        "cluster_ci95_all": [
+          0.0,
+          0.0
+        ]
+      },
+      "source_balanced_svm": {
+        "n": 61,
+        "covered": 0,
+        "abstained": 61,
+        "flagged": 0,
+        "coverage": 0.0,
+        "negative_flag_rate": 0.0,
+        "conditional_flag_rate": null,
+        "cluster_ci95_all": [
+          0.0,
+          0.0
+        ]
+      },
+      "bilingual_evidence_transfer": {
+        "n": 61,
+        "covered": 61,
+        "abstained": 0,
+        "flagged": 3,
+        "coverage": 1.0,
+        "negative_flag_rate": 0.04918032786885246,
+        "conditional_flag_rate": 0.04918032786885246,
+        "cluster_ci95_all": [
+          0.0,
+          0.11115591397849457
+        ]
+      }
+    }
+  },
+  "arabic_fixture_binary": {
+    "val": {
+      "rules": {
+        "n": 8,
+        "tn": 4,
+        "fp": 0,
+        "fn": 3,
+        "tp": 1,
+        "accuracy": 0.625,
+        "precision": 1.0,
+        "recall": 0.25,
+        "fpr": 0.0,
+        "f1": 0.4
+      },
+      "bilingual_evidence_transfer": {
+        "n": 8,
+        "tn": 4,
+        "fp": 0,
+        "fn": 3,
+        "tp": 1,
+        "accuracy": 0.625,
+        "precision": 1.0,
+        "recall": 0.25,
+        "fpr": 0.0,
+        "f1": 0.4
+      }
+    },
+    "test": {
+      "rules": {
+        "n": 16,
+        "tn": 8,
+        "fp": 0,
+        "fn": 6,
+        "tp": 2,
+        "accuracy": 0.625,
+        "precision": 1.0,
+        "recall": 0.25,
+        "fpr": 0.0,
+        "f1": 0.4
+      },
+      "bilingual_evidence_transfer": {
+        "n": 16,
+        "tn": 6,
+        "fp": 2,
+        "fn": 5,
+        "tp": 3,
+        "accuracy": 0.5625,
+        "precision": 0.6,
+        "recall": 0.375,
+        "fpr": 0.25,
+        "f1": 0.46153846153846156
+      }
+    }
+  },
+  "validation_floor_latin": {
+    "rules": false,
+    "phase3": true,
+    "source_balanced_svm": true,
+    "bilingual_evidence_transfer": false
+  },
+  "production_promotion_allowed": false
+}

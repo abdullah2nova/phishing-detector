@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+*.csv
+*.xlsx
+*.parquet
+*.zip
+*.joblib
+*.pkl
+results/*.local.json
+results/*.local.html
+# Never distribute locally generated numeric models or source corpora.
+artifacts/
+*.model.json
+
+# Metadata-only example (no records).
+!review_manifest.example.csv
+registry/

@@ -44,6 +44,7 @@ export function AuthProvider({ children, initialState }: { children: ReactNode; 
       email_enabled: response.email_enabled,
       require_email_verification: response.require_email_verification,
       password_min_length: response.password_min_length,
+      ...(response.soc_enabled ? { soc_enabled: true } : {}),
     }
     if (response.authenticated && response.user && response.csrf_token) {
       configureSessionTransport({ credentials: 'same-origin', csrfToken: response.csrf_token })

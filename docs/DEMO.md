@@ -2,6 +2,8 @@
 
 This guide is for whoever presents Phishing Guard: how to run it on one machine, and what the guided demo shows. Everything in it runs locally with no paid service. The optional AI layer needs an Anthropic API key and is not part of the demo.
 
+For an interview or technical review, use the [seven-minute portfolio walk-through](PORTFOLIO_DEMO.md) and [verified engineering closeout](PROJECT_CLOSEOUT.md).
+
 ## 1. What the demo is, and is not
 
 - **Samples:** about 20 synthetic messages and URLs from `app/demo/dataset.json`, served by `GET /api/samples`. They were written for this project. They contain no real people, phone numbers, credentials or working malicious links. Suspicious links use only the reserved `.example` domain or the `192.0.2.0/24` documentation range.
@@ -50,15 +52,15 @@ Open **Guided demo** in the sidebar. You can also reach it from the Message Anal
 | 4. A suspicious URL | `url-gov-lookalike` | The scored URL indicators and their evidence. The link is analysed offline and never opened |
 | 5. A limit worth knowing | `msg-ar-legit-otp-notice` | A legitimate notice that uses code-theft vocabulary. Compare the result with the label: indicators are reasons for caution, not a verdict |
 
-The demo does not state what any result will be. With the current rules, step 5's legitimate notice is flagged ([ARABIC_DETECTION.md](ARABIC_DETECTION.md) lists it as a known false positive). That is the point of the step.
+The demo does not guarantee a result. Step 5's legitimate notice may be flagged; [ARABIC_DETECTION.md](ARABIC_DETECTION.md) describes it as a historical false-positive example. Run the analysis to establish the current result.
 
 After the demo, the **Message Analyzer** and **URL Scanner** have a **Load a synthetic sample** menu with every served sample, grouped by label. They also accept any text you paste.
 
 ## 5. Talking points that stay accurate
 
 - "Risk indicators, not confirmation." Every result carries `assessment.confirmed_malicious: false`. The system has no threat-intelligence source that could confirm a message or link is malicious.
-- "Confidence comes only from the AI model." The rule layers produce no calibrated confidence, and the console says so. URL findings report an evidence-strength level, labelled as deterministic signals.
-- Measured results exist for one small synthetic set only (34 phishing and 24 legitimate messages): 33 of 34 phishing messages flagged, 5 of 24 legitimate messages flagged. This is not a measure of real-world accuracy or of dialect coverage. Method and caveats: [ARABIC_DETECTION.md](ARABIC_DETECTION.md). Do not quote other figures.
+- Deterministic evidence confidence/strength is an ordinal description of signals, not a calibrated probability. The optional AI provider is separate, and the offline research model does not decide the runtime verdict.
+- The earlier rule evaluation used 34 synthetic phishing and 24 legitimate messages: 33/34 and 5/24 flagged respectively ([ARABIC_DETECTION.md](ARABIC_DETECTION.md)). The separate offline Phase 5.5 contrast experiment has a fixed 48-case synthetic test set ([PHASE55.md](../pg_lab/PHASE55.md)). Cite each report and its denominator; neither measures real-world accuracy or verified dialect coverage.
 - Arabic coverage: Modern Standard Arabic, Gulf dialect and common Arabizi spellings, through hand-written word lists. Other dialects are covered only where they share those words.
 
 ## 6. If something goes wrong

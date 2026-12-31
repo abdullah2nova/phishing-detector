@@ -75,7 +75,7 @@ echo "backup: dumping (one consistent snapshot)"
 # snapshot: rows written meanwhile can make the restore show more, never fewer
 # for append-only tables).
 counts=""
-for table in analyses url_findings detection_indicators users user_sessions account_tokens audit_events system_settings; do
+for table in analyses url_findings detection_indicators users user_sessions account_tokens audit_events system_settings soc_incidents soc_incident_events; do
     exists="$(q "SELECT to_regclass('public.$table') IS NOT NULL")"
     [ "$exists" = t ] || continue
     counts="$counts\"$table\": $(q "SELECT count(*) FROM public.$table"), "

@@ -1,0 +1,24 @@
+train|Bank notice: never share your PIN|تنبيه البنك لا تشارك رقمك السري|Bank agent demands PIN by reply|موظف بنك يطلب الرقم السري بالرد
+train|Your delivery arrived today|وصلت شحنتك اليوم|Unknown courier asks for card details|مندوب مجهول يطلب بيانات البطاقة
+train|New login alert in the app|تنبيه تسجيل دخول جديد في التطبيق|Login alert asking for a password by text|تنبيه دخول يطلب كلمة المرور برسالة
+train|Security class starts at noon|درس الأمن يبدأ الظهر|Fake security team requests your OTP|فريق أمن مزيف يطلب رمز التحقق
+train|Gift card balance shown in store|رصيد بطاقة الهدية ظاهر بالمتجر|Impostor demands gift card codes|منتحل يطلب رموز بطاقات الهدايا
+train|Your account statement is ready|كشف حسابك جاهز|Threat of account closure unless password is sent|تهديد بإغلاق الحساب ما لم ترسل كلمة السر
+train|Payroll calendar available|تقويم الرواتب متاح|Fake payroll form collects bank login details|نموذج رواتب مزيف يجمع بيانات دخول البنك
+train|Your booking was confirmed|تم تأكيد الحجز|Unknown travel agent requests payment via private link|وكيل سفر مجهول يطلب الدفع عبر رابط خاص
+train|IT will never ask for your password|الدعم لن يطلب كلمة المرور أبدا|Impersonated IT support asks for password|منتحل صفة الدعم يطلب كلمة المرور
+train|Your class schedule changed|تغير جدول المحاضرات|Fake university page requests student credentials|صفحة جامعة مزيفة تطلب بيانات الدخول
+train|Your refund has been processed|تم رد المبلغ|Refund notice asks for bank password|إشعار استرداد يطلب كلمة مرور البنك
+train|Urgent meeting moved to Monday|نقل الاجتماع العاجل إلى الاثنين|Urgent request from a fake manager for money|طلب عاجل لتحويل مال من مدير مزيف
+val|Your subscription renews tomorrow|يتجدد اشتراكك غدا|Subscription warning demands card PIN|تحذير اشتراك يطلب الرقم السري للبطاقة
+val|Password reset completed|اكتملت إعادة تعيين كلمة المرور|Password reset demands OTP by reply|طلب إعادة تعيين يطلب رمز التحقق بالرد
+val|Your order is ready for pickup|طلبك جاهز للاستلام|Fake order notice demands payment|إشعار طلب مزيف يطلب الدفع
+val|Never send your login code|لا ترسل رمز الدخول لأحد|Caller asks for your login code|متصل يطلب رمز الدخول
+test|Bank security training tomorrow|تدريب أمن البنوك غدا|Fake bank survey collects your PIN|استبيان بنك مزيف يجمع الرقم السري
+test|Your phone bill was paid|تم سداد فاتورة الهاتف|Phone bill dispute asks for card details|اعتراض على فاتورة يطلب بيانات البطاقة
+test|Urgent account maintenance tonight|صيانة عاجلة للحساب الليلة|Mailbox storage threat requesting password|تهديد بنفاد مساحة البريد يطلب كلمة المرور
+test|Your prize is ready at reception|جائزتك جاهزة في الاستقبال|Prize release conditional on advance transfer|استلام الجائزة مشروط بتحويل مسبق
+test|Do not disclose verification codes|لا تفصح عن رموز التحقق|Stranger wants a verification code|غريب يريد رمز تحقق
+test|Your job interview is confirmed|تم تأكيد المقابلة الوظيفية|Recruiter demanding a deposit before interview|مسؤول توظيف يشترط دفع تأمين قبل المقابلة
+test|Library renewal confirmed|تم تجديد اشتراك المكتبة|Library impersonator collecting login details|منتحل صفة المكتبة يجمع بيانات الدخول
+test|New device paired successfully|تم ربط جهاز جديد بنجاح|Device activation requires sending a secret code to a stranger|تفعيل الجهاز يتطلب إرسال رمز سري لشخص مجهول

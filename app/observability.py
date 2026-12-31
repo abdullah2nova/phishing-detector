@@ -93,6 +93,14 @@ AI_DURATION = Histogram(
     "phishguard_ai_call_duration_seconds", "AI provider call duration (all outcomes).",
     buckets=(0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 12.0, 20.0, 30.0),
 )
+ML_SHADOW_OUTCOMES = Counter(
+    "phishguard_ml_shadow_total", "Observational candidate vs deterministic rule level.",
+    ["outcome"],
+)
+ML_SHADOW_DURATION = Histogram(
+    "phishguard_ml_shadow_duration_seconds", "Bounded local shadow inference duration.",
+    buckets=(0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 1.0),
+)
 HISTORY_STORE_FAILURES = Counter(
     "phishguard_history_store_failures_total", "Analyses answered but not stored (storage unavailable).",
 )
@@ -136,6 +144,12 @@ def record_ai_call(outcome: str, duration: float, input_tokens: int, output_toke
 
 def record_ai_skipped(reason: str) -> None:
     AI_SKIPPED.labels(reason=reason).inc()
+
+
+def record_ml_shadow(outcome: str, duration: float) -> None:
+    allowed = {"agree_flag", "agree_clear", "ml_only", "rules_only", "unsupported", "unavailable"}
+    ML_SHADOW_OUTCOMES.labels(outcome=outcome if outcome in allowed else "unavailable").inc()
+    ML_SHADOW_DURATION.observe(duration)
 
 
 def record_history_failure() -> None:

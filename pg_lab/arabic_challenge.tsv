@@ -1,0 +1,105 @@
+# split|scenario|register|label|text
+train|bank|msa|0|تم إصدار كشف حسابك الشهري ويمكن الاطلاع عليه من التطبيق الرسمي
+train|bank|msa|1|رسالة باسم البنك وتطلب إرسال كلمة المرور
+train|bank|saudi|0|كشف حسابك نزل بالتطبيق وما يحتاج ترسل لنا أي بيانات
+train|bank|saudi|1|طلب باسم البنك يقول عطنا الرقم السري لحسابك البنكي
+train|bank|gulf|0|تقدر تشوف كشف حسابك من التطبيق المعتمد
+train|bank|gulf|1|جهة مراسلة تطلب رمز الدخول للحساب المصرفي
+train|bank|mixed|0|Bank statement جاهز داخل التطبيق الرسمي
+train|bank|mixed|1|طلب من حساب لمشاركة bank password
+train|parcel|msa|0|وصل طردك إلى مركز الاستلام ويمكن متابعة الشحنة من التطبيق
+train|parcel|msa|1|إشعار شحنة يطلب معلومات البطاقة خارج التطبيق
+train|parcel|saudi|0|شحنتك وصلت الفرع تقدر تستلمها اليوم
+train|parcel|saudi|1|جهة شحن تطلب منك رقم البطاقة السري
+train|parcel|gulf|0|الطرد جاهز للاستلام من نقطة الشحن
+train|parcel|gulf|1|مرسل يطلب بيانات الدفع الخاصة لتسليم الطرد
+train|parcel|mixed|0|Delivery update الشحنة موجودة بالمركز
+train|parcel|mixed|1|إشعار delivery يطلب card details
+train|education|msa|0|تغير موعد المحاضرة ويمكن مراجعة الجدول في البوابة
+train|education|msa|1|جهة مراسلة باسم الجامعة تطلب بيانات دخول الطالب
+train|education|saudi|0|محاضرتك تأجلت شيك على جدولك بالبوابة
+train|education|saudi|1|حساب باسم الجامعة ويطلب يوزرك وباسوردك
+train|education|gulf|0|شوف الجدول الدراسي الجديد بالمنصة الرسمية
+train|education|gulf|1|طلب لإرسال كلمة سر البوابة الدراسية
+train|education|mixed|0|Class schedule تغير في البوابة
+train|education|mixed|1|مرسل يطلب student login credentials
+train|work|msa|0|توجد مستجدات في الرواتب يرجى مراجعة قسم الموارد البشرية
+train|work|msa|1|مرسل باسم قسم الرواتب ويطلب تحويل أموال إلى حساب شخصي
+train|work|saudi|0|مسير الراتب متوفر عند الموارد البشرية
+train|work|saudi|1|واحد يدعي أنه من الدوام ويطلب حوالة لحسابه
+train|work|gulf|0|تفاصيل معاشك موجودة بنظام الموظفين
+train|work|gulf|1|طلب تحويل مالي من شخص يدعي أنه مسؤول الرواتب
+train|work|mixed|0|Payroll notice راجع نظام الموظفين
+train|work|mixed|1|مرسل باسم HR ويطلب money transfer لحساب شخصي
+train|account|msa|0|تم تسجيل خروجك من الجهاز القديم دون الحاجة إلى إجراء
+train|account|msa|1|طلب للتحقق من حسابك بإرسال رمز المصادقة
+train|account|saudi|0|طلعت من الجهاز القديم ما عليك تسوي شي
+train|account|saudi|1|حساب يقول عطني كود التحقق
+train|account|gulf|0|تم تسجيل الخروج من جهازك السابق
+train|account|gulf|1|مرسل يطلب رمز المصادقة الخاص
+train|account|mixed|0|Logout completed من جهازك القديم
+train|account|mixed|1|جهة مراسلة تطلب OTP من حسابك
+train|support|msa|0|الدعم الفني لن يطلب كلمة المرور أو التحكم بجهازك
+train|support|msa|1|جهة باسم الدعم وتطلب برنامج تحكم عن بعد
+train|support|saudi|0|الدعم ما راح يطلب منك رمزك ولا يدخل جهازك
+train|support|saudi|1|شخص يبي يتحكم بجهازك بحجة الدعم
+train|support|gulf|0|لا تعطي الدعم صلاحية الدخول لجهازك
+train|support|gulf|1|مرسل يطلب الوصول عن بعد إلى هاتفك
+train|support|mixed|0|IT support ما يطلب remote access من العميل
+train|support|mixed|1|حساب باسم technical support ويطلب remote access
+val|booking|msa|0|تأكد حجز الفندق ويمكن مراجعة التفاصيل في حسابك
+val|booking|msa|1|جهة مراسلة تطلب بيانات بطاقتك لتأكيد الحجز
+val|booking|saudi|0|حجزك تمام وتفاصيله موجودة بحسابك
+val|booking|saudi|1|مرسل باسم الفندق ويطلب معلومات البطاقة الخاصة
+val|booking|gulf|0|حجزكم مؤكد بالتطبيق
+val|booking|gulf|1|طلب دفع باسم الفندق
+val|booking|mixed|0|Booking confirmed التفاصيل موجودة بالتطبيق
+val|booking|mixed|1|مرسل يطلب payment credentials للحجز
+val|prize|msa|0|تم إعلان نتائج المسابقة مجانًا على موقع الجهة
+val|prize|msa|1|طلب رسوم مالية لاستلام جائزة
+val|prize|saudi|0|نتيجة المسابقة موجودة وما فيه رسوم
+val|prize|saudi|1|واحد مجهول يقول حول فلوس عشان تستلم جائزة
+val|prize|gulf|0|تقدر تطلع على أسماء الفائزين دون دفع
+val|prize|gulf|1|جهة تطلب حوالة مقابل استلام مكافأة
+val|prize|mixed|0|Contest results متاحة بلا رسوم
+val|prize|mixed|1|مرسل يطلب advance payment على جائزة
+val|clinic|msa|0|موعد العيادة غدًا الرجاء الحضور قبل الموعد
+val|clinic|msa|1|رسالة باسم العيادة تطلب معلومات الهوية الخاصة
+val|clinic|saudi|0|موعدك بكرة بالعيادة لا تتأخر
+val|clinic|saudi|1|حساب يطلب صورة هويتك بحجة الموعد
+val|clinic|gulf|0|نذكرك بموعد الفحص الطبي غدًا
+val|clinic|gulf|1|مرسل باسم المركز الطبي ويطلب بيانات شخصية حساسة
+val|clinic|mixed|0|Clinic appointment بكرة الصباح
+val|clinic|mixed|1|طلب لمشاركة ID details بحجة العيادة
+test|utility|msa|0|فاتورتك مستحقة اليوم راجع تطبيق مقدم الخدمة المعتمد
+test|utility|msa|1|مرسل يطلب الرقم السري للبطاقة لتسوية الفاتورة
+test|utility|saudi|0|باقي عليك فاتورة شيك عليها من تطبيق الشركة
+test|utility|saudi|1|رسالة تطلب بيانات بطاقتك بحجة سداد فاتورة
+test|utility|gulf|0|تقدر تسدد فاتورتك عبر القنوات الرسمية
+test|utility|gulf|1|طلب بيانات الدفع من جهة باسم مزود الكهرباء
+test|utility|mixed|0|Bill reminder راجع تطبيق الخدمة الرسمي
+test|utility|mixed|1|حساب يطلب card PIN بحجة فاتورة
+test|family|msa|0|سأتصل بك لاحقًا للاطمئنان على أحوالك
+test|family|msa|1|شخص يدعي أنه قريب ويطلب تحويل أموال دون التحقق
+test|family|saudi|0|بكلمك بعد شوي إن شاء الله
+test|family|saudi|1|رقم ما تعرفه يدعي أنه أخوك ويبي حوالة
+test|family|gulf|0|طمني عليك إذا فضيت من شغلك
+test|family|gulf|1|مرسل باسم أحد الأهل ويطلب إرسال المال فورًا
+test|family|mixed|0|Call me لما تكون فاضي
+test|family|mixed|1|مرسل يدعي أنه قريب ويطلب cash transfer
+test|government|msa|0|تم تحديث حالة معاملتك في المنصة الحكومية الرسمية
+test|government|msa|1|شخص باسم جهة حكومية ويطلب رمز الدخول الخاص
+test|government|saudi|0|معاملتك تحدثت بالمنصة ادخل بحسابك المعتاد
+test|government|saudi|1|حساب يدعي أنه جهة رسمية ويطلب كود دخولك
+test|government|gulf|0|تحديث طلبك متاح عبر الموقع الحكومي المعتمد
+test|government|gulf|1|جهة مراسلة تطلب إرسال بيانات الهوية المصادقة
+test|government|mixed|0|Application status موجود في المنصة الحكومية
+test|government|mixed|1|مرسل باسم جهة رسمية يطلب verification code
+test|marketplace|msa|0|تم تحديث حالة الطلب ويمكن التواصل مع البائع داخل المنصة
+test|marketplace|msa|1|بائع يطلب تحويلًا خارج المنصة إلى حسابه
+test|marketplace|saudi|0|تلقى تفاصيل الطلب بالموقع وتواصل من داخله
+test|marketplace|saudi|1|واحد يبي منك تحول لحسابه خارج نظام المتجر
+test|marketplace|gulf|0|تفاصيل المشتريات متوفرة في صفحة الطلب
+test|marketplace|gulf|1|طلب حوالة خاصة من بائع خارج التطبيق
+test|marketplace|mixed|0|Order status متاح داخل حسابك
+test|marketplace|mixed|1|طلب external payment من بائع

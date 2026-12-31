@@ -1,0 +1,190 @@
+{
+  "schema": "pg-model-assurance-v1",
+  "candidate_sha256": "e30b7920fbac3e25700ef77a348fd0098f4934e9062828ddf555951fcfb58897",
+  "source_sha256": "649844f1c62a6b27e145eaf17a65f7010c56c390e11a794ea8329993a05ba71e",
+  "evidence_sha256": {
+    "candidate_report": "08c8f9813b5ed4060f1cdc4674026aac4efd58263138360274233ccb71b380f3",
+    "calibration_report": "2323eebdd493267a057c62c1b1a48d69caa449562f8feb1fcc46cac1a122c9f1",
+    "external_report": "a7caefc3d86f237c0da25fdc0132732ded90b36bf231b93be80ddbf3b785013c",
+    "release_gate": "31edfcba6d48dad2797c783a7461c251607bf007692d0edb40c91f05511aa26a"
+  },
+  "explanation_fidelity": {
+    "status": "synthetic_fidelity_pass",
+    "supported_cases": 12,
+    "unsupported_cases": 6,
+    "equivalent_pairs": 4,
+    "max_abs_reconstruction_error": 2.220446049250313e-16,
+    "absolute_tolerance": 1e-09,
+    "limits": "Only fixed synthetic cases; exact hashed-bucket algebra is not semantic or causal explanation.",
+    "per_message_output_retained": false
+  },
+  "calibration_review": {
+    "status": "historical_aggregate_consistency_pass",
+    "splits": {
+      "val": {
+        "abstained": 21,
+        "reference": {
+          "n": 1033,
+          "positives": 89,
+          "brier": 0.04366439174716806,
+          "log_loss": 0.21550699582282565,
+          "ece_10bins": 0.17891705480062248
+        },
+        "fitted": {
+          "n": 1033,
+          "positives": 89,
+          "brier": 0.006116046415175197,
+          "log_loss": 0.022616613348196125,
+          "ece_10bins": 0.0090089747169456
+        },
+        "fitted_minus_reference": {
+          "brier": -0.03754834533199286,
+          "log_loss": -0.19289038247462953,
+          "ece_10bins": -0.1699080800836769
+        }
+      },
+      "test": {
+        "abstained": 23,
+        "reference": {
+          "n": 1031,
+          "positives": 89,
+          "brier": 0.048610204819524515,
+          "log_loss": 0.22903346155289875,
+          "ece_10bins": 0.18664798239927693
+        },
+        "fitted": {
+          "n": 1031,
+          "positives": 89,
+          "brier": 0.007968254172163892,
+          "log_loss": 0.029435187980409935,
+          "ece_10bins": 0.007473579984609526
+        },
+        "fitted_minus_reference": {
+          "brier": -0.04064195064736062,
+          "log_loss": -0.19959827357248883,
+          "ece_10bins": -0.17917440241466742
+        }
+      }
+    },
+    "independent_calibration": false,
+    "coefficients_exported": false,
+    "limits": "Historical validation-fit and reused held-out research split. Bin denominators, labels and ECE arithmetic checked; Brier/log loss read as reported, not recomputed from row-level data. No production probability claim."
+  },
+  "external_review": {
+    "english": {
+      "reported_positives": 1725,
+      "covered": 1723,
+      "flagged": 1130,
+      "coverage": 0.998840579710145,
+      "all_positive_flag_rate": 0.6550724637681159
+    },
+    "arabic": {
+      "reported_positives": 55,
+      "covered": 1,
+      "flagged": 0,
+      "coverage": 0.01818181818181818,
+      "all_positive_flag_rate": 0.0
+    }
+  },
+  "shadow_window_review": {
+    "status": "review",
+    "baseline": {
+      "n": 1000,
+      "covered": 950,
+      "coverage": 0.95,
+      "unavailable_fraction": 0.01,
+      "disagreement_fraction": 0.09473684210526316,
+      "counts": {
+        "agree_clear": 700,
+        "agree_flag": 160,
+        "ml_only": 45,
+        "rules_only": 45,
+        "unsupported": 40,
+        "unavailable": 10
+      },
+      "coverage_wilson95_descriptive": [
+        0.9346861797557492,
+        0.9618697376072513
+      ],
+      "disagreement_wilson95_descriptive": [
+        0.07771269409315323,
+        0.1150252678821955
+      ]
+    },
+    "recent": {
+      "n": 1000,
+      "covered": 815,
+      "coverage": 0.815,
+      "unavailable_fraction": 0.025,
+      "disagreement_fraction": 0.37423312883435583,
+      "counts": {
+        "agree_clear": 350,
+        "agree_flag": 160,
+        "ml_only": 240,
+        "rules_only": 65,
+        "unsupported": 160,
+        "unavailable": 25
+      },
+      "coverage_wilson95_descriptive": [
+        0.7897439459386497,
+        0.8378451962154505
+      ],
+      "disagreement_wilson95_descriptive": [
+        0.3416723157269258,
+        0.40797397075294595
+      ]
+    },
+    "review": [
+      "unavailable_fraction_above_1_percent",
+      "coverage_below_90_percent",
+      "disagreement_changed_over_10_percentage_points",
+      "shadow_outcome_js_divergence_above_demo_threshold"
+    ],
+    "limits": "Operator-attested counter deltas, not authenticated telemetry. Wilson intervals assume independent Bernoulli observations; descriptive only. Outcome-mix shift and demo thresholds do not establish concept drift, accuracy or SLO compliance.",
+    "provenance": "synthetic_demo",
+    "outcome_js_divergence_bits": 0.12724811763024207,
+    "manifest_sha256": "3160de520fd3f6c31ca655aef673d822a6fefce3940611e205f194e6cf7ffc88",
+    "window_identity": {
+      "baseline": {
+        "start_utc": "2000-01-01T00:00:00Z",
+        "end_utc": "2000-01-02T00:00:00Z",
+        "collection_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      },
+      "recent": {
+        "start_utc": "2000-01-02T00:00:00Z",
+        "end_utc": "2000-01-03T00:00:00Z",
+        "collection_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      }
+    },
+    "demo_thresholds": {
+      "min_window": 100,
+      "min_covered": 50,
+      "js_divergence": 0.1
+    },
+    "production_promotion_allowed": false
+  },
+  "release": {
+    "status": "HOLD",
+    "historical_reasons": [
+      "no_independent_negative_ground_truth",
+      "no_verified_saudi_dialect_stratification",
+      "no_real_traffic_shadow_slo_or_privacy_review",
+      "calibration_reuses_prior_research_distribution",
+      "english_reported_positive_flag_rate_below_85_percent",
+      "arabic_coverage_below_90_percent",
+      "arabic_reported_positive_flag_rate_below_85_percent"
+    ],
+    "phase54_reasons": [
+      "no_independent_calibration_or_ground_truth",
+      "no_production_shadow_slo_or_privacy_approval",
+      "manual_review_required"
+    ],
+    "production_promotion_allowed": false,
+    "automatic_activation": false
+  },
+  "limitations": [
+    "Digest binding is byte integrity, not evidence authenticity.",
+    "Offline consistency and synthetic diagnostics only; no weights or message records emitted.",
+    "No changes to threshold, runtime, SOC decisions, registry selection or release status."
+  ]
+}

@@ -87,6 +87,16 @@ export const URL_SIGNAL_TEXT: readonly string[] = [
 
 export const BACKEND_TEXT: readonly string[] = [
   ...URL_SIGNAL_TEXT,
+  "Invalid analysis or incident identifier.",
+  "Incident not found.",
+  "Invalid incident filter.",
+  "Invalid incident pagination.",
+  "Analysis not found.",
+  "Invalid incident action, version or resolution.",
+  "Incident changed. Refresh and try again.",
+  "Incident state changed or action is not allowed.",
+  "Incident triage requires the analyst role.",
+
   // Storage backends named in /api/stats.
   'memory',
   'postgresql',

@@ -16,6 +16,9 @@ bundles of permissions, defined in one place: `app/auth/permissions.py`.
 | `analysis:create`: analyze messages, check URLs | ✓ | ✓ | ✓ |
 | `history:read_own`: own history | ✓ | ✓ | ✓ |
 | `stats:read_own`: own statistics | ✓ | ✓ | ✓ |
+| `incident:create`: escalate own persisted analysis (SOC enabled) | ✓ | ✓ | ✓ |
+| `incident:read`: visible metadata-only incident register | ✓ | ✓ | ✓ |
+| `incident:triage`: claim/release/close as permitted by case assignment | | ✓ | ✓ |
 | `stats:read_global`: organization-wide counts (no content) | | ✓ | ✓ |
 | `history:read_all`: other users' analyses (audited) | | | ✓ |
 | `users:read`: list and view accounts | | | ✓ |
@@ -26,8 +29,7 @@ bundles of permissions, defined in one place: `app/auth/permissions.py`.
 
 - **user**: the default for every new account. It works only with its own data.
 - **analyst**: everything a user can do, plus aggregate statistics across all
-  accounts. Analysts cannot read other people's messages or administer
-  anything.
+  accounts and opt-in SOC triage of metadata-only cases. Analysts cannot read other people's messages or administer accounts.
 - **admin**: account and access management, the audit log, runtime settings,
   and (audited) read access to every analysis.
 

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phishing Guard | ML Lab</title>
+<style>
+:root{color-scheme:dark;--bg:#0b141b;--panel:#13232b;--line:#2d424a;--ink:#ecf4f5;--muted:#aebfc5;--teal:#68d9c0;--warn:#ffe1a0}
+*{box-sizing:border-box}body{background:var(--bg);color:var(--ink);font:16px/1.65 system-ui,sans-serif;margin:0;padding:28px 18px}main{max-width:1080px;margin:auto}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding-bottom:16px}header strong{color:var(--teal);letter-spacing:.02em}header small{color:var(--muted)}
+h1{font-size:clamp(26px,4vw,40px);line-height:1.3;margin:28px 0 8px}h2{font-size:19px;margin:0 0 12px}p{margin:8px 0 12px}label{display:grid;gap:4px;color:var(--muted);font-size:14px}select{color:var(--ink);background:var(--panel);border:1px solid var(--line);padding:10px;border-radius:8px;font:inherit}button{color:var(--teal);background:transparent;border:0;font:inherit;cursor:pointer;text-align:left}button:focus-visible,select:focus-visible{outline:2px solid var(--teal);outline-offset:3px}button[aria-pressed=true]{font-weight:700;text-decoration:underline}
+.controls{display:flex;flex-wrap:wrap;gap:12px;margin:18px 0}.notice{border:1px solid #705c34;border-radius:10px;background:#29271f;color:var(--warn);padding:12px 14px;margin:14px 0}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:20px 0}.box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;min-width:0}.kpi strong{display:block;font-size:clamp(23px,4vw,32px);line-height:1.4;font-variant-numeric:tabular-nums;color:var(--teal)}.kpi small,.muted{color:var(--muted)}
+.layout{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:14px;margin:14px 0}.chartrow{display:grid;grid-template-columns:130px 1fr 62px;align-items:center;gap:8px;margin:13px 0;font-size:13px}.track{height:12px;background:#30454d;border-radius:3px;overflow:hidden}.fill{height:100%;background:var(--teal)}.metric{font-variant-numeric:tabular-nums;text-align:right}.tablewrap{overflow:auto;max-width:100%}table{border-collapse:collapse;width:100%;white-space:nowrap;font-size:14px}td,th{padding:11px 9px;border-bottom:1px solid var(--line);text-align:right}th{text-align:right;color:var(--muted);font-weight:600}td:first-child,th:first-child{text-align:left}.active{background:#1b393b}.matrix{display:grid;grid-template-columns:1fr 1fr;gap:8px}.matrix div{padding:9px;background:#1a3039;border-radius:9px}.matrix strong{display:block;font-size:25px}.matrix small{color:var(--muted)}.matrix .error{border:1px solid #a17a46}.foot{font-size:13px;color:var(--muted);margin-top:16px;line-height:1.8;overflow-wrap:anywhere}
+@media(max-width:760px){.layout{grid-template-columns:1fr}.chartrow{grid-template-columns:110px 1fr 54px}.kpis{gap:8px}.box{padding:12px}body{padding:18px 12px}}
+</style>
+</head>
+<body><main>
+<header><strong dir="ltr">PHISHING GUARD / ML LAB</strong><small>بحث غير متصل بالشبكة</small></header>
+<h1>تقييم نماذج كشف التصيّد</h1>
+<div class="controls">
+<label>مجموعة البيانات <select id="cohort"><option value="sms">SMS البحثية (منقّحة)</option><option value="fixture">تجربة عربية وإنجليزية مصطنعة</option></select></label>
+<label>اللغة / المجموعة <select id="language"></select></label>
+</div>
+<div class="notice" id="notice" role="status"></div>
+<div class="kpis"><div class="box kpi"><small>حجم الاختبار</small><strong id="n"></strong><small id="counts"></small></div><div class="box kpi"><small>F1 للنموذج المحدد</small><strong id="f1"></strong><small id="selected"></small></div><div class="box kpi"><small>معدل الإنذارات الخاطئة</small><strong id="fpr"></strong><small>في المجموعة المعروضة</small></div></div>
+<div class="layout"><section class="box"><h2>مقارنة F1</h2><div id="bars" dir="ltr"></div></section>
+<section class="box"><h2>مصفوفة الالتباس</h2><p id="model" dir="ltr"></p><div class="matrix" id="matrix"></div></section></div>
+<section class="box"><h2>نتائج الاختبار</h2><div class="tablewrap" dir="ltr"><table><thead><tr><th>Model</th><th>F1</th><th>Precision</th><th>Recall</th><th>FPR</th><th>Accuracy</th><th>Median ms</th></tr></thead><tbody id="rows"></tbody></table></div><p class="foot">اختر اسم نموذج لعرض مصفوفة الالتباس. الوسيط الزمني لكامل مجموعة الاختبار؛ زمن الهجين هو مجموع زمن المكونين. الشرطة تعني قيمة غير معرّفة.</p></section>
+<p class="foot" id="interval"></p><p class="foot" id="source"></p>
+</main><script id="reports" type="application/json">/*REPORTS*/null</script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id), reports=JSON.parse($("reports").textContent);
+const pct=n=>n===null?"—":(n*100).toFixed(2)+"%";
+const names={all:"الكل",latin:"نص لاتيني",ar:"العربية",en:"الإنجليزية"};
+let chosen;
+function data(){return reports[$("cohort").value]}
+function setCohort(){
+ const r=data(); chosen=r.selected_on_validation;
+ const languages=Object.keys(r.results[chosen]).filter(k=>k!=="latency_ms");
+ $("language").replaceChildren(...languages.map(k=>{const o=document.createElement("option");o.value=k;o.textContent=names[k]||k;return o}));
+ draw();
+}
+function element(tag,text,klass){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(klass)e.className=klass;return e}
+function draw(){
+ const r=data(), l=$("language").value, x=r.results[chosen][l], source=r.provenance.source;
+ $("notice").textContent=$("cohort").value==="sms"?"بيانات بحثية منقّحة ومجموعة لاتينية. لا تشمل تقييمًا عربيًا حقيقيًا أو تقييم قواعد الروابط الأصلية. لا يوجد نشر إنتاجي.":"وصف مصطنع للحالات بالعربية والإنجليزية، لا يمثل حركة الرسائل الحقيقية.";
+ $("n").textContent=x.n; $("counts").textContent=(x.tp+x.fn)+" تصيّد / "+(x.tn+x.fp)+" سليمة";
+ $("selected").textContent=chosen+(chosen===r.selected_on_validation?" (اختيار التحقق)":"");
+ $("f1").textContent=pct(x.f1);$("fpr").textContent=pct(x.fpr);$("model").textContent=chosen;
+ $("bars").replaceChildren();$("rows").replaceChildren();$("matrix").replaceChildren();
+ for(const [name,result] of Object.entries(r.results)){
+  const a=result[l], line=element("div",undefined,"chartrow"), label=element("span",name), track=element("div",undefined,"track"), fill=element("div",undefined,"fill");
+  fill.style.width=((a.f1??0)*100)+"%";track.append(fill);line.append(label,track,element("span",pct(a.f1),"metric"));$("bars").append(line);
+  const tr=element("tr",undefined,name===chosen?"active":""), cell=element("td"), button=element("button",name);
+  button.setAttribute("aria-pressed",String(name===chosen));button.onclick=()=>{chosen=name;draw()};cell.append(button);tr.append(cell);
+  for(const metric of ["f1","precision","recall","fpr","accuracy"])tr.append(element("td",pct(a[metric])));
+  tr.append(element("td",result.latency_ms.median.toFixed(2)));$("rows").append(tr);
+ }
+ for(const [key,label] of [["tn","سليمة صحيحة"],["fp","إنذار خاطئ"],["fn","تصيّد فائت"],["tp","تصيّد مكتشف"]]){
+  const box=element("div",undefined,["fp","fn"].includes(key)?"error":"");box.append(element("small",label),element("strong",String(x[key])));$("matrix").append(box);
+ }
+ const ci=r.paired_delta_f1[chosen];
+ $("interval").textContent=l==="all"&&ci&&ci.ci95?"فرق F1 عن القواعد: "+pct(ci.delta_f1)+"، نطاق bootstrap 95%: "+pct(ci.ci95[0])+" إلى "+pct(ci.ci95[1])+"، مشروط بهذه العينة.":"";
+ $("source").textContent=source+" • التدريب "+r.split.train.n+" / التحقق "+r.split.val.n+" / الاختبار "+r.split.test.n;
+}
+$("cohort").addEventListener("change",setCohort);$("language").addEventListener("change",draw);setCohort();
+</script></body></html>

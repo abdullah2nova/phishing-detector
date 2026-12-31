@@ -1,0 +1,69 @@
+{
+  "schema": "pg-project-closeout-v1",
+  "verified_source_commit": "3173bc95b566abd27e4f76eac7ff10f56004925f",
+  "release_candidate": "1.0.0-rc.1",
+  "schema_head": "0008_soc_backup_access",
+  "ci_snapshot": {
+    "application": {
+      "workflow_run_id": 53022656420,
+      "conclusion": "success",
+      "backend_tests": 761,
+      "backend_subtests": 1662,
+      "frontend_tests": 143,
+      "migrations": "passed",
+      "backup_restore": "passed",
+      "dependency_audits": "no_known_vulnerabilities_reported",
+      "secret_scan": "passed",
+      "chromium_soc": "passed",
+      "docker_load_smoke": "passed"
+    },
+    "offline_ml": {
+      "workflow_run_id": 53022656408,
+      "conclusion": "success",
+      "tests": 80,
+      "phase55_tests": 14
+    }
+  },
+  "load_smoke": {
+    "environment": "disposable_CI_stack_not_production_capacity",
+    "normal": {
+      "requests": 131,
+      "failures": 0,
+      "p95_ms": 330,
+      "http_200": 122,
+      "http_201": 9
+    },
+    "saturation": {
+      "requests": 19566,
+      "failures": 0,
+      "p95_ms": 11,
+      "http_200": 60,
+      "http_201": 5,
+      "http_429": 19501
+    },
+    "db_partition": {
+      "requests": 390,
+      "failures": 30,
+      "p95_ms": 6200,
+      "http_200": 347,
+      "http_201": 13,
+      "http_503": 30
+    }
+  },
+  "artifact_sha256": {
+    "pg_lab/results/candidate.json": "08c8f9813b5ed4060f1cdc4674026aac4efd58263138360274233ccb71b380f3",
+    "pg_lab/results/calibration.json": "2323eebdd493267a057c62c1b1a48d69caa449562f8feb1fcc46cac1a122c9f1",
+    "pg_lab/results/external_imc25.json": "a7caefc3d86f237c0da25fdc0132732ded90b36bf231b93be80ddbf3b785013c",
+    "pg_lab/results/release_gate.json": "31edfcba6d48dad2797c783a7461c251607bf007692d0edb40c91f05511aa26a",
+    "pg_lab/results/phase54_assurance.json": "d39199094c3e03010b6dd609f2230d800cb2f17cb24116f317ce6c3e75fa89dd",
+    "pg_lab/results/phase55_arabic.json": "0b6c6add176496225781d7cfe5221d515aff8fc2483d70ad4e35537e75c81916",
+    "pg_lab/arabic_phase55.tsv": "177a4657335faaaaae5f5044ec7c22a536fb20168d92c3a29a455641ab3fb713"
+  },
+  "disposition": {
+    "engineering": "pre_merge_review_candidate",
+    "production_deployment": "not_approved_or_performed",
+    "production_ml": "HOLD",
+    "native_arabic_holdout": "not_run",
+    "automatic_activation": false
+  }
+}

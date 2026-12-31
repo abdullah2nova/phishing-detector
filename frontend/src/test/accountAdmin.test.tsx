@@ -109,10 +109,15 @@ describe('own account', () => {
   })
 
   it('lists permissions from the server, not from the role name', async () => {
-    signedInAs(profile('user'))
+    const user = profile('user')
+    signedInAs(user)
     renderApp('/account', CHECKING)
     const list = await screen.findByRole('list', { name: 'Permissions' })
-    expect(within(list).getAllByRole('listitem')).toHaveLength(6)
+    expect(within(list).getAllByRole('listitem')).toHaveLength(user.permissions.length)
+    for (const permission of user.permissions) {
+      expect(within(list).getByText(permission, { selector: 'code' })).toBeInTheDocument()
+    }
+    expect(list).not.toHaveTextContent('incident:triage')
     expect(list).not.toHaveTextContent('users:manage')
   })
 

@@ -86,6 +86,8 @@ expect "cross-origin sign-in" \
 expect "sign-in" "$(status_of "$work/session.json" -c "$work/jar" -H "$json" -H "Origin: $base" \
     --data-binary @"$work/login.json" "$base/api/auth/login")" 200
 grep -q '__Host-' "$work/jar" || fail "session cookie is not __Host- prefixed"
+http -b "$work/jar" "$base/api/auth/session" | jq -e '.soc_enabled != true' >/dev/null || fail "SOC must default to off"
+echo "ok: SOC defaults to off"
 csrf="$(jq -r '.csrf_token' "$work/session.json")"
 [ -n "$csrf" ] && [ "$csrf" != null ] || fail "no CSRF token"
 message='{"message":"URGENT: verify your account now at http://paypa1-login.tk/secure"}'

@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { accountsEnabled, useAuth } from '../app/auth'
 import { usePreferences } from '../app/preferences'
 import { HistoryDetail } from '../components/history/HistoryDetail'
@@ -308,7 +308,12 @@ export function HistoryPage() {
               }
             >
               {selected ? (
-                <HistoryDetail record={selected} />
+                <>
+                  {scope === 'mine' && auth.config?.soc_enabled && auth.can('incident:create') && (
+                    <Link className="btn btn--secondary" to={`/incidents?analysis=${encodeURIComponent(selected.id)}`}>{t('Escalate to SOC')}</Link>
+                  )}
+                  <HistoryDetail record={selected} />
+                </>
               ) : selectedId && data ? (
                 <EmptyState compact icon="search" title={t('Record not on this page')}>
                   {t("It may be filtered out, on another page, or no longer in the server's in-memory history.")}

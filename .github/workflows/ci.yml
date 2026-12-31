@@ -33,6 +33,11 @@ jobs:
           fetch-depth: 0 # the secret scan reads the whole history
           persist-credentials: false
 
+      - name: Verify frozen project closeout evidence (offline, no release authorization)
+        run: |
+          python3 scripts/verify_closeout.py
+          python3 -m unittest discover -s scripts -p 'test_verify_closeout.py' -v
+
       - name: Whitespace errors in the tracked tree
         run: git diff --check "$(git hash-object -t tree /dev/null)" HEAD
 
@@ -205,6 +210,14 @@ jobs:
 
       - name: Start and smoke-test the stack
         run: sh .github/scripts/compose-smoke-test.sh "$RUNNER_TEMP/admin-password"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: SOC browser smoke (isolated roles, metadata, Arabic RTL)
+        timeout-minutes: 6
+        run: sh .github/scripts/soc-browser-smoke.sh "$RUNNER_TEMP/admin-password"
 
       # Short and bounded (about 3 minutes, at most 15 simulated clients),
       # against this runner's own containers only, with the fake AI provider.

@@ -82,6 +82,8 @@ def session_route():
         "require_email_verification": current_app.config["REQUIRE_EMAIL_VERIFICATION"],
         "password_min_length": current_app.config["PASSWORD_MIN_LENGTH"],
     }
+    if current_app.config.get("ENABLE_SOC_INCIDENTS", False):
+        body["soc_enabled"] = True
     if principal is not None:
         body["user"] = principal_profile(principal)
         body["csrf_token"] = csrf_token_for(principal.session_token, runtime.secret_key)
