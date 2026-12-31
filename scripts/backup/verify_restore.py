@@ -34,7 +34,7 @@ sys.path.insert(0, str(ROOT))
 from sqlalchemy import create_engine, text  # noqa: E402
 from sqlalchemy.pool import NullPool  # noqa: E402
 
-PROTECTED = ("analyses", "url_findings", "detection_indicators")
+PROTECTED = ("analyses", "url_findings", "detection_indicators", "soc_incidents", "soc_incident_events")
 SECURITY_SCHEMAS = ("phishguard_auth", "phishguard_rls", "phishguard_limits")
 
 
@@ -131,6 +131,10 @@ def main() -> int:
             "no INSERT on users": ("SELECT has_table_privilege(:r, 'public.users', 'INSERT')", False),
             "no password hashes": ("SELECT has_column_privilege(:r, 'public.users', 'password_hash', 'SELECT')", False),
             "no key store": ("SELECT has_schema_privilege(:r, 'phishguard_keys', 'USAGE')", False),
+            "no event INSERT": ("SELECT has_table_privilege(:r, 'public.soc_incident_events', 'INSERT')", False),
+            "no event UPDATE": ("SELECT has_table_privilege(:r, 'public.soc_incident_events', 'UPDATE')", False),
+            "no event DELETE": ("SELECT has_table_privilege(:r, 'public.soc_incident_events', 'DELETE')", False),
+            "no incident owner UPDATE": ("SELECT has_column_privilege(:r, 'public.soc_incidents', 'owner_id', 'UPDATE')", False),
             "no counter reads": ("SELECT has_table_privilege(:r, 'phishguard_limits.counters', 'SELECT')", False),
         }
         if connection.execute(text("SELECT count(*) FROM pg_roles WHERE rolname = :r"), {"r": role}).scalar():
@@ -167,6 +171,9 @@ def main() -> int:
                          runtime.identity_trust_state())
             with runtime.engine.connect() as connection:
                 visible = connection.execute(text("SELECT count(*) FROM analyses")).scalar()
+                for table in ("soc_incidents", "soc_incident_events"):
+                    count = connection.execute(text(f"SELECT count(*) FROM public.{table}")).scalar()
+                    checks.check(f"unsigned runtime sees no {table}", count == 0, str(count))
             stored = manifest.get("row_counts_at_backup", {}).get("analyses", 0)
             checks.check("an unsigned runtime connection sees no analysis", visible == 0,
                          f"{visible} visible of {stored} stored")

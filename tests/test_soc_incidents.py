@@ -114,6 +114,20 @@ class TestSocIncidents(IdentityTestCase):
         self.assertNotIn("soc_enabled", self.app.test_client().get("/api/auth/session").get_json())
         self.assertFalse(any(rule.rule.startswith("/api/incidents") for rule in self.app.url_map.iter_rules()))
 
+    @requires_runtime_role
+    def test_maintenance_backup_reads_cases_only_as_owner(self):
+        self.create()
+        self.assertEqual(pg.scalar("SELECT count(*) FROM soc_incidents"), 1)
+        self.assertEqual(pg.scalar("SELECT count(*) FROM soc_incident_events"), 1)
+        engine = create_engine(pg.RUNTIME_DATABASE_URL, poolclass=NullPool, hide_parameters=True)
+        try:
+            with engine.begin() as connection:
+                connection.execute(text("SELECT set_config('phishguard.access', 'maintenance', true)"))
+                self.assertEqual(connection.execute(text("SELECT count(*) FROM soc_incidents")).scalar(), 0)
+                self.assertEqual(connection.execute(text("SELECT count(*) FROM soc_incident_events")).scalar(), 0)
+        finally:
+            engine.dispose()
+
     def test_source_purge_removes_incident_and_timeline(self):
         incident = self.create()
         pg.execute("DELETE FROM analyses WHERE id = :id", id=UUID(self.analysis))

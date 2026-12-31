@@ -94,7 +94,7 @@ echo "restore A (incl. migration and checks) took $(elapsed "$started") s"
 
 step "Source migrated to head, more sample data, shared rate-limit counters in use"
 migrate head
-REHEARSAL_DB=$SRC "$PYTHON" "$here/seed_sample.py" --users 2 --prefix new --limits
+REHEARSAL_DB=$SRC "$PYTHON" "$here/seed_sample.py" --users 2 --prefix new --limits --soc
 
 step "Backup B (head)"
 started="$(now)"
@@ -107,7 +107,7 @@ step "Restore B and compare every table with the source"
 started="$(now)"
 bash "$here/restore-verify.sh" --backup "$backup_b" --target-db phishguard_restore_rehearsal_b --keep
 echo "restore B (incl. checks) took $(elapsed "$started") s"
-tables="analyses url_findings detection_indicators users user_sessions account_tokens audit_events system_settings alembic_version"
+tables="analyses url_findings detection_indicators users user_sessions account_tokens audit_events system_settings soc_incidents soc_incident_events alembic_version"
 for table in $tables; do
     sql="SELECT count(*) || ':' || md5(coalesce(string_agg(t::text, '|' ORDER BY t::text), '')) FROM public.$table t"
     source="$(PGDATABASE=$SRC admin -c "$sql")"
@@ -116,6 +116,8 @@ for table in $tables; do
     echo "ok   $table identical (${source%%:*} rows)"
 done
 [ "$(PGDATABASE=$SRC admin -c 'SELECT count(*) FROM analyses')" -ge 15 ] || fail "too little sample data"
+[ "$(PGDATABASE=$SRC admin -c 'SELECT count(*) FROM soc_incidents')" -eq 2 ] || fail "missing SOC rehearsal cases"
+[ "$(PGDATABASE=$SRC admin -c 'SELECT count(*) FROM soc_incident_events')" -eq 2 ] || fail "missing SOC rehearsal events"
 [ "$(PGDATABASE=$SRC admin -c 'SELECT count(*) FROM phishguard_limits.counters')" -gt 0 ] || fail "no counters in the source"
 echo "ok   source had live rate-limit counters; the restore starts with none (checked above)"
 

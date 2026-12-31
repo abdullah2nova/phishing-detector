@@ -34,6 +34,7 @@ def main() -> int:
     parser.add_argument("--users", type=int, default=3)
     parser.add_argument("--prefix", default="seed")
     parser.add_argument("--limits", action="store_true", help="count rate limits in the database (schema 0005+)")
+    parser.add_argument("--soc", action="store_true", help="seed incidents on the migrated SOC schema")
     options = parser.parse_args()
     database = os.environ["REHEARSAL_DB"]
     if not database.startswith("phishguard_rehearsal_"):
@@ -47,6 +48,7 @@ def main() -> int:
                      port=int(os.environ["PGPORT"]) if os.environ.get("PGPORT") else None, database=database)
     settings = {
         "HISTORY_BACKEND": "database", "DATABASE_URL": url.render_as_string(hide_password=False),
+        "ENABLE_SOC_INCIDENTS": options.soc,
         "AUTH_ENABLED": True, "DB_IDENTITY_KEY": os.environ["DB_IDENTITY_KEY"],
         "DB_IDENTITY_KEY_ID": os.environ.get("DB_IDENTITY_KEY_ID", "k1"), "DB_STARTUP_CHECK": False,
         "RATE_LIMIT_BACKEND": "database" if options.limits else "memory", "RATE_LIMIT": 50, "USER_RATE_LIMIT": 50,
@@ -61,9 +63,13 @@ def main() -> int:
             if response.status_code != 201:
                 raise SystemExit(f"registration failed: HTTP {response.status_code}")
             headers = {"X-CSRF-Token": response.get_json()["csrf_token"]}
-            for message in MESSAGES:
-                status = client.post("/api/analyze", json={"message": message}, headers=headers).status_code
-                created += status == 200
+            for index, message in enumerate(MESSAGES):
+                analyzed = client.post("/api/analyze", json={"message": message}, headers=headers)
+                created += analyzed.status_code == 200
+                if options.soc and index == 0 and analyzed.status_code == 200:
+                    incident = client.post("/api/incidents", json={"analysis_id": analyzed.get_json()["id"]}, headers=headers)
+                    if incident.status_code != 201:
+                        raise SystemExit(f"SOC escalation failed: HTTP {incident.status_code}")
             status = client.post("/api/url-check", json={"url": f"http://login-{n}.example/verify"},
                                  headers=headers).status_code
             created += status == 200
