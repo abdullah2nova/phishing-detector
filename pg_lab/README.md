@@ -81,3 +81,10 @@ See [PHASE42.md](PHASE42.md) for the scenario-held-out Arabic stress test,
 security-awareness contrast, selective triage, private dual-review intake
 and optional local BERT adapter. Native data and Transformer inference remain
 blocked; release remains **HOLD**. [Aggregate report](results/phase42_arabic.json).
+
+## Phase 5.4 — model assurance
+
+See [PHASE54.md](PHASE54.md) for the fail-closed offline assurance CLI, pinned
+historical calibration evidence, synthetic explanation-fidelity checks and
+aggregate outcome-shift monitoring. [Published aggregate snapshot](results/phase54_assurance.json).
+No production activation; release remains **HOLD**.

@@ -4,3 +4,6 @@ docker/postgres/initdb/* text eol=lf
 # Read by tools inside Linux containers (PostgreSQL, nginx): LF everywhere.
 docker/** text eol=lf
 frontend/nginx/** text eol=lf
+
+# Preserve hashed aggregate evidence bytes on Windows checkouts.
+pg_lab/results/*.json text eol=lf
