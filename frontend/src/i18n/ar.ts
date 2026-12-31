@@ -7,6 +7,9 @@
  * dictionary covers every interface string and keeps every placeholder.
  */
 export const AR: Readonly<Record<string, string>> = {
+  "Escalate your own analyses to SOC": "تصعيد تحليلاتك إلى فريق العمليات الأمنية",
+  "Read permitted security incidents": "عرض الحوادث الأمنية المسموح بها",
+  "Triage assigned security incidents": "فرز الحوادث الأمنية المسندة",
   "Invalid analysis or incident identifier.": "معرّف التحليل أو الحادثة غير صالح.",
   "Incident not found.": "الحادثة غير موجودة.",
   "Invalid incident filter.": "مرشح الحوادث غير صالح.",
