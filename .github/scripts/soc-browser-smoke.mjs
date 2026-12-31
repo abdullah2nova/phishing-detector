@@ -1,5 +1,6 @@
 // Real Chromium, isolated browser contexts, same-origin synthetic data only.
-// CDP over anonymous pipes; no listening debugging port or npm dependencies.
+// CDP over an ephemeral loopback-only WebSocket on the disposable CI runner.
+// No external browser service or npm dependencies.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -19,12 +20,13 @@ const profile = await mkdtemp(join(tmpdir(), 'soc-chrome-'))
 const browser = spawn(process.env.CHROME_BIN || 'google-chrome', [
   '--headless=new', '--no-sandbox', '--disable-dev-shm-usage',
   '--disable-background-networking', '--no-first-run', '--no-default-browser-check',
-  '--lang=en-US', '--remote-debugging-pipe', '--user-data-dir=' + profile,
+  '--lang=en-US', '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0',
+  '--user-data-dir=' + profile,
   'about:blank',
-], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })
+], { stdio: ['ignore', 'ignore', 'inherit'] })
 const pending = new Map()
 let sequence = 0
-let buffer = Buffer.alloc(0)
+let socket
 let stopped = false
 function failPending() {
   stopped = true
@@ -33,25 +35,33 @@ function failPending() {
 }
 browser.on('error', failPending)
 browser.on('exit', failPending)
-browser.stdio[3].on('error', failPending)
-browser.stdio[4].on('error', failPending)
-browser.stdio[4].on('data', (chunk) => {
-  buffer = Buffer.concat([buffer, chunk])
-  let end
-  while ((end = buffer.indexOf(0)) >= 0) {
-    const raw = buffer.subarray(0, end)
-    buffer = buffer.subarray(end + 1)
-    if (!raw.length) continue
-    const message = JSON.parse(raw.toString('utf8'))
+
+async function connect() {
+  const endpoint = await waitFor('Chromium DevTools endpoint', async () => {
+    const [port, path] = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).trim().split('\n')
+    if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535 ||
+        !/^\/devtools\/browser\/[a-f0-9-]+$/.test(path)) return null
+    return 'ws://127.0.0.1:' + port + path
+  })
+  socket = new WebSocket(endpoint)
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Chromium WebSocket open timeout')), 10000)
+    socket.addEventListener('open', () => { clearTimeout(timer); resolve() }, { once: true })
+    socket.addEventListener('error', () => { clearTimeout(timer); reject(new Error('Chromium WebSocket open failed')) }, { once: true })
+  })
+  socket.addEventListener('error', failPending)
+  socket.addEventListener('close', failPending)
+  socket.addEventListener('message', ({ data }) => {
+    const message = JSON.parse(data)
     const entry = pending.get(message.id)
-    if (!entry) continue
+    if (!entry) return
     pending.delete(message.id)
     if (message.error) entry.reject(new Error('CDP command failed: ' + entry.method))
     else entry.resolve(message.result)
-  }
-})
+  })
+}
 function cdp(method, params = {}, sessionId) {
-  if (stopped) return Promise.reject(new Error('Chromium is not running'))
+  if (stopped || socket?.readyState !== WebSocket.OPEN) return Promise.reject(new Error('Chromium is not connected'))
   const id = ++sequence
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -63,7 +73,7 @@ function cdp(method, params = {}, sessionId) {
       resolve: (value) => { clearTimeout(timer); resolve(value) },
       reject: (error) => { clearTimeout(timer); reject(error) },
     })
-    browser.stdio[3].write(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }) + '\0')
+    socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }))
   })
 }
 async function waitFor(label, check) {
@@ -165,6 +175,8 @@ async function login(name, role) {
 }
 const marker = 'SOC-QA-SYNTHETIC-METADATA-ONLY'
 try {
+  await connect()
+  console.log('PASS: connected to Chromium through a private loopback endpoint')
   const owner = await login('owner', 'user')
   assert.deepEqual(await owner.scopeOptions(), ['mine'])
   await owner.see('h2,h3,p', 'No incidents in this view')
@@ -245,6 +257,7 @@ try {
   console.log('PASS: owner sees final review in Arabic RTL at a mobile viewport')
 } finally {
   try { await cdp('Browser.close') } catch { browser.kill('SIGKILL') }
+  socket?.close()
   if (browser.exitCode === null && browser.signalCode === null) {
     await Promise.race([new Promise(resolve => browser.once('exit', resolve)), delay(3000)])
     if (browser.exitCode === null && browser.signalCode === null) browser.kill('SIGKILL')
