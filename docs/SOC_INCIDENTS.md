@@ -5,7 +5,7 @@ Bridge the detection console and a human security review. A signed-in user escal
 
 ## Quick start (existing authenticated PostgreSQL deployment)
 1. Back up the database and run the existing migration procedure: `flask db upgrade` (revisions `0007_soc_incidents` and `0008_soc_backup_access`).
-2. Confirm the existing identity signing key and runtime/owner role separation. Set `ENABLE_SOC_INCIDENTS=true`, `STORE_ANALYSIS_HISTORY=true`, and `ENABLE_HISTORY_ENDPOINTS=true` with auth enabled. Restart the application. The feature defaults to off; do not enable it in the local memory workspace.
+2. Confirm the existing identity signing key and runtime/owner role separation. Set `ENABLE_SOC_INCIDENTS=true`, `STORE_ANALYSIS_HISTORY=true`, and `ENABLE_HISTORY_ENDPOINTS=true` with auth enabled. For the production-like Compose stack, set the flag in `.env.production` and recreate the API (`docker compose -f docker-compose.prod.yml --env-file .env.production up -d api`). Otherwise restart the application. The feature defaults to off; do not enable it in the local memory workspace.
 3. Sign in as a user, run a scan, open History and choose **Escalate to SOC**; confirm the metadata-only escalation.
 4. In a separate analyst account, open **Security Incidents → Unassigned queue**, claim the case and review the available metadata. Close only with a defensible result; otherwise choose **Inconclusive** or release the case.
 5. Reopen the owner's incident to see the recorded outcome and timeline. No change is made to the original detector output.
@@ -51,7 +51,7 @@ All endpoints require the existing authenticated session; POST requests use the 
 - Owner-only maintenance SELECT policies include both SOC tables in encrypted backups. The restore rehearsal seeds actual incidents and compares their rows and timeline events after restore; the runtime role cannot access these tables using an unsigned maintenance context.
 - `python -m pytest tests/test_soc_domain.py tests/test_soc_incidents.py -q` with disposable PostgreSQL + restricted role configured as in CI.
 - Full backend tests include migration drift and round-trip checks. Frontend CI checks TypeScript, Arabic translation coverage, lint and build.
-- Verify both locales and every role with separate sessions before production enablement. No measured throughput or production-readiness claim is made without running those checks.
+- Production-like CI includes a real headless Chromium smoke test (`.github/scripts/soc-browser-smoke.sh`) using disposable synthetic accounts. It checks the default-off flag, opt-in escalation via History, outsider denial, analyst claim/release/reclaim/close, metadata-only detail, ordered events, admin visibility, and the owner's Arabic RTL timeline at a mobile viewport. It restores the default-off configuration before load smoke tests. Review the latest CI result before enabling the feature in a real deployment; this is not a comprehensive visual or accessibility review.
 
 ## Deliberate limitations and next steps
 Initial scope avoids sharing raw evidence and arbitrary analyst notes, so analysts may need a separately authorized evidence process for a conclusive verdict. No SLA notifications, email integrations, multi-tenant teams, external SIEM/SOAR, independent retention or automatic model feedback in this phase. Historical model results are never rewritten by a human disposition. Next: consent-governed redacted evidence, structured review reports/SLA and audited analyst reassignment.
