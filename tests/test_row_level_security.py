@@ -239,16 +239,21 @@ class TestRuntimeRolePosture(unittest.TestCase):
             {row.proname for row in rows},
             {"context_user", "context_session", "context_access", "context_is_anonymous",
              "verified_user", "verified_role", "global_statistics",
-             "assertion_valid", "assertion_state"},  # migration 0004
+             "assertion_valid", "assertion_state", "soc_incident_guard",
+             "soc_incident_append_event"},  # migrations 0004 and 0007
         )
         for row in rows:
             with self.subTest(function=row.proname):
-                # Only the aggregate function and the two assertion checks (migration
-                # 0004: they read the owner-only key store) run with their owner's rights.
+                # Only the aggregate function, the two assertion checks, and the
+                # SOC append trigger (which writes protected events) run with owner rights.
                 self.assertEqual(row.prosecdef,
-                                 row.proname in ("global_statistics", "assertion_valid", "assertion_state"))
+                                 row.proname in ("global_statistics", "assertion_valid", "assertion_state",
+                                                 "soc_incident_append_event"))
                 self.assertIn("search_path=pg_catalog, pg_temp", row.proconfig)
                 self.assertFalse(row.public_execute)
+                if row.proname in ("soc_incident_guard", "soc_incident_append_event"):
+                    self.assertFalse(pg.scalar("SELECT has_function_privilege(:role, :fn, 'EXECUTE')",
+                                               role=self.runtime_role(), fn=f"phishguard_rls.{row.proname}()"))
 
     def test_the_application_reports_the_posture(self) -> None:
         runtime = Database(pg.RUNTIME_DATABASE_URL, identity_signer=pg.identity_signer(), pool_size=1, max_overflow=0)
