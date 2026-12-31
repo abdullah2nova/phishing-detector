@@ -2,9 +2,11 @@ import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { ErrorState, LoadingState } from '../components/ui/StateViews'
 import type { ApiQuery } from '../hooks/useApiQuery'
-import { useI18n } from '../i18n/i18n'
+import { msg, useI18n } from '../i18n/i18n'
 
 import { reportCsv, type SocReport } from '../utils/socReport'
+
+const riskNames = { HIGH: msg('High'), MEDIUM: msg('Medium'), LOW: msg('Low') }
 
 function download(report: SocReport) {
   const url = URL.createObjectURL(new Blob(['\uFEFF' + reportCsv(report)], { type: 'text/csv;charset=utf-8' }))
@@ -69,6 +71,27 @@ export function SocPerformanceReport({ query, days, onDaysChange, disabled }: {
               <span className="subtle">{t('Sample: {count} incidents', { count: number.format(report.closed_sample) })}</span>
             </div>
           </div>
+          <section className="stack stack--sm">
+            <h3>{t('Detector risk vs human review')}</h3>
+            <div className="grid grid--2">
+              {(['HIGH', 'MEDIUM', 'LOW'] as const).map(risk => (
+                <div key={risk}>
+                  <h4>{t(riskNames[risk])}</h4>
+                  <dl className="kv">
+                    <dt>{t('Confirmed phishing')}</dt><dd>{number.format(report.review_monitor.matrix[risk].phishing)}</dd>
+                    <dt>{t('Benign')}</dt><dd>{number.format(report.review_monitor.matrix[risk].benign)}</dd>
+                    <dt>{t('Inconclusive')}</dt><dd>{number.format(report.review_monitor.matrix[risk].inconclusive)}</dd>
+                  </dl>
+                </div>
+              ))}
+              <dl className="kv">
+                <dt>{t('Conclusive reviews')}</dt><dd>{number.format(report.review_monitor.conclusive)}</dd>
+                <dt>{t('Risk-review contrasts')}</dt><dd>{number.format(report.review_monitor.contrast_flags)}</dd>
+                <dt>{t('Medium-risk conclusive reviews')}</dt><dd>{number.format(report.review_monitor.medium_conclusive)}</dd>
+              </dl>
+            </div>
+            <p className="subtle">{t('Selected reviewed incidents only. These counts are not model accuracy, error rates, or shadow-model results.')}</p>
+          </section>
           <p className="subtle">{t('Times start at escalation, not attack onset. Missing timestamps are excluded; no sample is shown as a dash. Register filters do not change the report.')}</p>
           <p className="subtle">{t('Report generated')}: <time dateTime={report.generated_at}>{new Date(report.generated_at).toLocaleString(lang === 'ar' ? 'ar-SA' : 'en-GB')}</time></p>
         </div>

@@ -204,6 +204,9 @@ try {
   const prefix = id.slice(0, 8)
   const detailPath = '/api/incidents/' + id
   assert.equal(await owner.visible('button', 'Claim incident'), false)
+  const ownerDetail = await owner.api(detailPath)
+  assert.equal(ownerDetail.body.investigation.basis, 'message_contribution')
+  assert.ok(!JSON.stringify(ownerDetail.body.investigation).includes(marker))
   console.log('PASS: owner created an incident from real history; no triage controls')
 
   const outsider = await login('outsider', 'user')
@@ -224,6 +227,9 @@ try {
   const queueDetail = await analyst.api(detailPath)
   assert.equal(queueDetail.status, 200)
   assert.equal(queueDetail.body.analysis_id, null)
+  assert.equal(queueDetail.body.investigation.basis, 'metadata_only')
+  assert.deepEqual(queueDetail.body.investigation.signals, [])
+  await analyst.see('h3', 'Investigation assistance')
   assert.ok(!JSON.stringify(queueDetail.body).includes(marker))
   assert.equal(await analyst.evaluate(m => document.body.innerText.includes(m), marker), false)
   await analyst.click('button', 'Claim incident')
@@ -243,6 +249,7 @@ try {
   assert.equal(closed.body.status, 'closed')
   assert.equal(closed.body.version, 5)
   assert.equal(closed.body.resolution, 'inconclusive')
+  assert.equal(closed.body.investigation.feedback_state, 'inconclusive')
   assert.deepEqual(closed.body.events.map(e => e.action), ['created', 'claimed', 'released', 'claimed', 'closed'])
   console.log('PASS: analyst claim, release, reclaim and close; ordered timeline; metadata only')
 
@@ -259,6 +266,9 @@ try {
   assert.equal(adminReport.body.claimed_sample, 1)
   assert.equal(adminReport.body.closed_sample, 1)
   assert.equal(adminReport.body.resolution_counts.inconclusive, 1)
+  assert.equal(adminReport.body.review_monitor.conclusive, 0)
+  assert.equal(adminReport.body.review_monitor.matrix[item.risk_level].inconclusive, 1)
+  assert.equal((await admin.api(detailPath)).body.investigation.basis, 'metadata_only')
   console.log('PASS: admin sees the closed incident and scoped aggregate metrics')
 
   await delay(4000)
@@ -274,6 +284,8 @@ try {
     return contents.includes('"mean_close_seconds"') ? contents : null
   })
   assert.ok(csv.includes('"closed","1"'))
+  assert.ok(csv.includes('"schema","soc_report_v2"'))
+  assert.ok(csv.includes('"review_' + item.risk_level.toLowerCase() + '_inconclusive","1"'))
   assert.ok(!csv.includes(marker) && !csv.includes(id))
   console.log('PASS: browser downloaded a scoped, metadata-free aggregate CSV')
   await owner.evaluate(() => localStorage.setItem('phishguard.preferences.v1', '{"language":"ar"}'))
@@ -284,6 +296,8 @@ try {
   await owner.see('h2', 'تقرير أداء العمليات الأمنية')
   await owner.click('button', prefix, true)
   await owner.see('strong', 'تم إغلاق الحادثة')
+  await owner.see('h3', 'المساعدة في التحقيق')
+  await owner.see('h3', 'خطورة الكشف مقارنة بالمراجعة البشرية')
   assert.equal(await owner.evaluate(() => document.documentElement.dir), 'rtl')
   console.log('PASS: owner sees final review in Arabic RTL at a mobile viewport')
 } finally {

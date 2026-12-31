@@ -13,6 +13,7 @@ from app.auth.policy import require_permission
 from app.auth.runtime import require_principal
 from app.auth.validation import json_payload
 from app.soc import ACTIONS, RESOLUTIONS, STATUSES, transition
+from app.soc_investigation import investigate
 from app.utils.errors import ValidationError
 
 soc_bp = Blueprint("soc", __name__, url_prefix="/api/incidents")
@@ -154,6 +155,15 @@ def incident_report():
                 count(*) FILTER (WHERE resolution = 'phishing') AS phishing_count,
                 count(*) FILTER (WHERE resolution = 'benign') AS benign_count,
                 count(*) FILTER (WHERE resolution = 'inconclusive') AS inconclusive_count,
+                count(*) FILTER (WHERE risk_level = 'LOW' AND resolution = 'phishing') AS low_phishing,
+                count(*) FILTER (WHERE risk_level = 'LOW' AND resolution = 'benign') AS low_benign,
+                count(*) FILTER (WHERE risk_level = 'LOW' AND resolution = 'inconclusive') AS low_inconclusive,
+                count(*) FILTER (WHERE risk_level = 'MEDIUM' AND resolution = 'phishing') AS medium_phishing,
+                count(*) FILTER (WHERE risk_level = 'MEDIUM' AND resolution = 'benign') AS medium_benign,
+                count(*) FILTER (WHERE risk_level = 'MEDIUM' AND resolution = 'inconclusive') AS medium_inconclusive,
+                count(*) FILTER (WHERE risk_level = 'HIGH' AND resolution = 'phishing') AS high_phishing,
+                count(*) FILTER (WHERE risk_level = 'HIGH' AND resolution = 'benign') AS high_benign,
+                count(*) FILTER (WHERE risk_level = 'HIGH' AND resolution = 'inconclusive') AS high_inconclusive,
                 count(first_claim_at) AS claimed_sample,
                 count(closed_at) AS closed_sample,
                 avg(extract(epoch FROM first_claim_at - created_at)) AS mean_claim_seconds,
@@ -172,6 +182,19 @@ def incident_report():
         "high_active": row.high_active,
         "resolution_counts": {"phishing": row.phishing_count, "benign": row.benign_count,
                               "inconclusive": row.inconclusive_count},
+        "review_monitor": {
+            "matrix": {
+                "LOW": {"phishing": row.low_phishing, "benign": row.low_benign,
+                        "inconclusive": row.low_inconclusive},
+                "MEDIUM": {"phishing": row.medium_phishing, "benign": row.medium_benign,
+                           "inconclusive": row.medium_inconclusive},
+                "HIGH": {"phishing": row.high_phishing, "benign": row.high_benign,
+                         "inconclusive": row.high_inconclusive},
+            },
+            "conclusive": row.phishing_count + row.benign_count,
+            "contrast_flags": row.low_phishing + row.high_benign,
+            "medium_conclusive": row.medium_phishing + row.medium_benign,
+        },
         "claimed_sample": row.claimed_sample, "closed_sample": row.closed_sample,
         "mean_claim_seconds": mean(row.mean_claim_seconds),
         "mean_close_seconds": mean(row.mean_close_seconds),
@@ -211,7 +234,30 @@ def incident_detail(incident_id):
         events = session.execute(text("""SELECT version, actor_id, action, resolution, occurred_at
           FROM public.soc_incident_events WHERE incident_id = :id AND version <= :version
           ORDER BY version DESC LIMIT 100"""), {"id": parsed, "version": row.version}).all()
-        return jsonify({**_view(row, actor), "events_truncated": row.version > 100, "events": [
+        source = None
+        # Only the original owner may access source-derived explanation, even
+        # administrators and analysts must not use this route to read history.
+        if row.owner_id == actor:
+            stored = session.execute(text("""
+                SELECT CASE WHEN analysis_type = 'message' THEN result #>> '{intelligence,engine}'
+                            ELSE engine_version END AS engine,
+                       result #>> '{intelligence,method}' AS method,
+                       result #> '{intelligence,score}' AS score,
+                       result #>> '{intelligence,confidence,basis}' AS confidence_basis,
+                       CASE WHEN analysis_type = 'message' THEN result #>> '{intelligence,confidence,level}'
+                            ELSE confidence END AS confidence,
+                       CASE WHEN analysis_type = 'message' THEN result #> '{intelligence,evidence}'
+                            ELSE result -> 'signals' END AS "rows"
+                FROM public.analyses
+                WHERE id = :analysis AND user_id = :actor
+            """), {"analysis": row.analysis_id, "actor": actor}).mappings().one_or_none()
+            if stored is not None:
+                source = dict(stored)
+        guidance = investigate(analysis_type=row.analysis_type, risk_level=row.risk_level,
+                               score=row.score, status=row.status, resolution=row.resolution,
+                               owner=row.owner_id == actor, source=source)
+        return jsonify({**_view(row, actor), "investigation": guidance,
+                        "events_truncated": row.version > 100, "events": [
             {"version": event.version, "actor_is_me": event.actor_id == actor, "action": event.action,
              "resolution": event.resolution, "occurred_at": event.occurred_at.isoformat()} for event in reversed(events)
         ]})

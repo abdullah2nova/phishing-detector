@@ -76,3 +76,37 @@ The report uses the current incident visibility and scope rules (owner, open que
 Reporting runs a read-only, parameter-bound PostgreSQL aggregate over the immutable incident/event records (no joins to message text or users); a local five-second database statement timeout bounds the query. CSV export is generated from the currently loaded report, uses a fixed versioned schema and contains only aggregate values, scope, cohort period and generation timestamp. It does not include raw evidence, account identifiers, per-incident IDs, or free-form fields. Scope changes/reloads hide the previously loaded report and disable export until the current result is available. No new API dependency, paid service, privilege, or migration is required. The report is not an external compliance filing or independently retained forensic record.
 
 Verification: PostgreSQL role/visibility, period validation, risk sorting and event-sample tests; frontend report/CSV tests; real browser smoke checks the outsider aggregate, admin closure counts and owner CSV download and Arabic report heading. Full CI must pass before merging. The existing opt-in flag and ML promotion HOLD are unchanged.
+
+
+## Phase 5.3 — Explainable investigation and human review monitoring
+
+Incident details add a versioned, read-only `investigation` projection. Owners
+receive up to eight known, scored evidence codes with fixed bilingual catalog
+text, selected by absolute signed marginal contribution for stored
+`intel-v1` message evidence or positive strength for stored `url-rules-v4`
+URL signals. Contributions and strengths are **not additive**. Scores and
+confidence describe stored deterministic rules, not a probability, causality,
+or a live inference. If the stored rules score differs from the incident
+score, the explanation marks its limited scope. Unrecognized or deleted
+source data is explicitly unavailable. Ambiguous legacy URL signal aliases
+are omitted rather than guessed.
+
+Only the authenticated analysis owner can read this projection; a separate
+owner-scoped query and existing PostgreSQL RLS enforce this. Analysts and
+non-owner administrators see incident metadata and safe investigation steps,
+not source signals or the source analysis ID. Raw messages, URLs, matched
+terms, dynamic evidence text and user identifiers are never copied into the
+projection. No changes to role policy, incident transitions, database schema,
+external requests, detection decisions or shadow-model activation are needed.
+
+The report now includes a three-by-three detector-risk/review-resolution count
+matrix, conclusive review count, HIGH/benign and LOW/phishing contrast count,
+and medium-risk conclusive count. These counts follow the existing current
+visibility and incident-creation cohort. CSV schema `soc_report_v2` retains the
+previous fields and appends the matrix and summary. Report comparisons cover
+selected human-reviewed incidents, not all messages, ground truth, false
+positive/negative rates, model accuracy, or shadow candidate predictions.
+Inconclusive decisions remain separate. Review dispositions are persisted by
+the existing audited workflow, not duplicated, and do not constitute training
+consent. No online learning, automatic promotion, or candidate inference is
+introduced; existing protected shadow runtime metrics are unchanged.

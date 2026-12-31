@@ -12,6 +12,14 @@ const report: SocReport = {
   total: 3, status_counts: { open: 1, in_review: 1, closed: 1 },
   risk_counts: { HIGH: 1, MEDIUM: 1, LOW: 1 }, high_active: 1,
   resolution_counts: { phishing: 1, benign: 0, inconclusive: 0 },
+  review_monitor: {
+    matrix: {
+      HIGH: { phishing: 1, benign: 0, inconclusive: 0 },
+      MEDIUM: { phishing: 0, benign: 0, inconclusive: 0 },
+      LOW: { phishing: 0, benign: 0, inconclusive: 0 },
+    },
+    conclusive: 1, contrast_flags: 0, medium_conclusive: 0,
+  },
   claimed_sample: 2, closed_sample: 1, mean_claim_seconds: 90, mean_close_seconds: 180,
 }
 
@@ -50,6 +58,7 @@ describe('SOC incident console', () => {
     })
     renderApp('/incidents', { status: 'loading' })
     expect(await screen.findByRole('heading', { name: 'SOC performance report' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Detector risk vs human review' })).toBeInTheDocument()
     expect(await screen.findByText('1.5', { selector: 'strong' })).toBeInTheDocument()
     const user = userEvent.setup()
     await user.selectOptions(screen.getByRole('combobox', { name: /Risk level/ }), 'HIGH')
@@ -63,6 +72,9 @@ describe('SOC incident console', () => {
 
   it('exports aggregate CSV fields and represents missing timing as empty, not zero', () => {
     const csv = reportCsv({ ...report, mean_close_seconds: null, closed_sample: 0 })
+    expect(csv).toContain('"schema","soc_report_v2"')
+    expect(csv).toContain('"review_high_phishing","1"')
+    expect(csv).toContain('"review_contrast_flags","0"')
     expect(csv).toContain('"scope","mine"')
     expect(csv).toContain('"mean_first_claim_seconds","90"')
     expect(csv).toContain('"mean_close_seconds",""')

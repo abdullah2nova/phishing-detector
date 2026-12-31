@@ -4,6 +4,7 @@ import { useAuth } from '../app/auth'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { Notice } from '../components/ui/Notice'
+import { IncidentInvestigation, type Investigation } from './IncidentInvestigation'
 import { SocPerformanceReport } from './SocPerformanceReport'
 import type { SocReport } from '../utils/socReport'
 import { PageHeader } from '../components/ui/PageHeader'
@@ -41,6 +42,7 @@ interface IncidentEvent {
   occurred_at: string
 }
 interface Detail extends Incident {
+  investigation: Investigation
   events: IncidentEvent[]
   events_truncated: boolean
 }
@@ -229,6 +231,7 @@ export function IncidentsPage() {
                     <dt>{t('Score')}</dt><dd>{item.score}/100</dd>
                     <dt>{t('Review decision')}</dt><dd>{item.resolution ? t(resolutionNames[item.resolution]) : '—'}</dd>
                   </dl>
+                  <IncidentInvestigation data={item.investigation} />
                   {item.analysis_id && <Link to={`/history?id=${encodeURIComponent(item.analysis_id)}`}>{t('Analysis History')}</Link>}
                   {triage && item.status === 'open' && <Button variant="primary" loading={busy} onClick={() => void act('claim')}>{t('Claim incident')}</Button>}
                   {triage && item.status === 'in_review' && (item.assigned_to_me || admin) &&

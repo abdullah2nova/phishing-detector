@@ -53,6 +53,14 @@ class TestSocIncidents(IdentityTestCase):
         self.assertNotIn("input_text", view)
         self.assertNotIn("result", view)
         self.assertEqual(self.analyst.get(f"/api/history/{self.analysis}").status_code, 404)
+        owner_detail = self.owner.get(path).get_json()["investigation"]
+        self.assertEqual(owner_detail["basis"], "message_contribution")
+        reviewer_detail = self.analyst.get(path).get_json()["investigation"]
+        self.assertEqual(reviewer_detail["basis"], "metadata_only")
+        self.assertEqual(reviewer_detail["signals"], [])
+        self.assertIsNone(reviewer_detail["rules_score"])
+        admin = self.user("investigation-admin@example.com", role="admin")
+        self.assertEqual(admin.get(path).get_json()["investigation"]["basis"], "metadata_only")
         claimed = self.analyst.post(path + "/transition", {"action": "claim", "version": 1})
         self.assertEqual(claimed.status_code, 200, claimed.get_json())
         self.assertTrue(claimed.get_json()["assigned_to_me"])
@@ -67,6 +75,8 @@ class TestSocIncidents(IdentityTestCase):
         detail = self.owner.get(path).get_json()
         self.assertEqual(detail["status"], "closed")
         self.assertEqual(detail["resolution"], "inconclusive")
+        self.assertEqual(detail["investigation"]["feedback_state"], "inconclusive")
+        self.assertEqual(detail["investigation"]["comparison"], "inconclusive_review")
         self.assertEqual([event["action"] for event in detail["events"]],
                          ["created", "claimed", "released", "claimed", "closed"])
         self.assertEqual([event["version"] for event in detail["events"]], [1, 2, 3, 4, 5])
@@ -120,6 +130,14 @@ class TestSocIncidents(IdentityTestCase):
         self.assertEqual(data["total"], 1)
         self.assertEqual(data["status_counts"]["closed"], 1)
         self.assertEqual(data["resolution_counts"]["benign"], 1)
+        monitor = data["review_monitor"]
+        risk = next(key for key, count in data["risk_counts"].items() if count)
+        self.assertEqual(monitor["matrix"][risk]["benign"], 1)
+        self.assertEqual(monitor["conclusive"], 1)
+        self.assertEqual(monitor["contrast_flags"], int(risk == "HIGH"))
+        self.assertEqual(monitor["medium_conclusive"], int(risk == "MEDIUM"))
+        outsider_monitor = self.other.get(report).get_json()["review_monitor"]
+        self.assertEqual(sum(sum(row.values()) for row in outsider_monitor["matrix"].values()), 0)
         self.assertEqual(data["claimed_sample"], 1)  # two claims, one case
         self.assertEqual(data["closed_sample"], 1)
         self.assertGreaterEqual(data["mean_claim_seconds"], 0)
@@ -130,6 +148,18 @@ class TestSocIncidents(IdentityTestCase):
         self.assertEqual(self.other.get(report).get_json()["total"], 0)
         admin = self.user("report-admin@example.com", role="admin")
         self.assertEqual(admin.get(report + "?scope=all&days=90").get_json()["total"], 1)
+
+    def test_owner_url_explanation_does_not_return_raw_destination(self):
+        response = self.owner.post("/api/url-check", {"url": "http://192.0.2.1/login?ref=PRIVATE-SOC-MARKER"})
+        self.assertEqual(response.status_code, 200, response.get_json())
+        case = self.owner.post("/api/incidents", {"analysis_id": response.get_json()["id"]})
+        self.assertEqual(case.status_code, 201, case.get_json())
+        detail = self.owner.get("/api/incidents/" + case.get_json()["id"]).get_json()
+        guidance = detail["investigation"]
+        self.assertEqual(guidance["basis"], "url_strength")
+        self.assertTrue(guidance["signals"])
+        self.assertNotIn("PRIVATE-SOC-MARKER", str(detail))
+        self.assertNotIn("192.0.2.1", str(detail))
 
     def test_risk_filter_and_priority_order(self):
         self.create()
