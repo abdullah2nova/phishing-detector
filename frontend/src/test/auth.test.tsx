@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useLocation } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
@@ -63,8 +63,10 @@ describe('sign-in', () => {
     const [, login] = requestsTo(fetchMock, '/api/auth/login')[0]
     expect(JSON.parse(String(login?.body))).toEqual({ email: 'Layla@Example.com', password: PASSWORD })
     // Once signed in, data requests carry the session cookie.
-    const [, history] = requestsTo(fetchMock, '/api/history').at(-1) ?? []
-    expect(history?.credentials).toBe('same-origin')
+    await waitFor(() => {
+      const [, history] = requestsTo(fetchMock, '/api/history').at(-1) ?? []
+      expect(history?.credentials).toBe('same-origin')
+    })
   })
 
   it("shows the server's generic message when credentials are wrong", async () => {
