@@ -110,7 +110,7 @@ class TestRowLevelSecurityMigration(unittest.TestCase):
         # 14 policies for every role, 4 for the table owner only: never one for the runtime role.
         policies = pg.scalar(
             "SELECT string_agg(tablename || '/' || array_to_string(roles, ',') || '=' || n, ' ') FROM ("
-            " SELECT tablename, roles, count(*) AS n FROM pg_policies WHERE schemaname = 'public'"
+            " SELECT tablename, roles, count(*) AS n FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('analyses', 'url_findings', 'detection_indicators')"
             " GROUP BY tablename, roles) AS grouped"
         )
         owner = pg.scalar("SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'public.analyses'::regclass")

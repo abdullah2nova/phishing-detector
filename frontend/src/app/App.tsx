@@ -1,3 +1,4 @@
+import { IncidentsPage } from '../pages/IncidentsPage'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { AppShell } from '../components/layout/AppShell'
 import { AuthLayout } from '../components/layout/AuthLayout'
@@ -55,6 +56,7 @@ export function AppRoutes() {
           <Route path="analyze" element={<AnalyzerPage />} />
           <Route path="scan" element={<ScannerPage />} />
           <Route path="history" element={<HistoryPage />} />
+          <Route path="incidents" element={<RequirePermission permission="incident:read"><IncidentsPage /></RequirePermission>} />
           <Route path="demo" element={<DemoPage />} />
           <Route path="reports" element={<ReportsPage />} />
           <Route path="settings" element={<SettingsPage />} />

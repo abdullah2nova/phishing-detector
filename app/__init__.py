@@ -141,6 +141,10 @@ def _register_blueprints(app: Flask) -> None:
 
         app.register_blueprint(account_bp)
         app.register_blueprint(admin_bp)
+        if app.config.get("ENABLE_SOC_INCIDENTS", False):
+            from app.routes.soc_routes import soc_bp
+
+            app.register_blueprint(soc_bp)
 
 
 def _init_metrics(app: Flask) -> None:

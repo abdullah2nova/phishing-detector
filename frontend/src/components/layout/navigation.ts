@@ -9,6 +9,7 @@ export interface NavItem {
   section: 'Monitor' | 'Investigate' | 'Administration' | 'System'
   /** Shown only to signed-in users holding this permission. */
   permission?: Permission
+  requiresSoc?: boolean
 }
 
 export const NAV_SECTIONS = [msg('Monitor'), msg('Investigate'), msg('Administration'), msg('System')] as const
@@ -18,6 +19,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { to: '/reports', label: msg('Threat Reports'), icon: 'chart', section: msg('Monitor') },
   { to: '/analyze', label: msg('Message Analyzer'), icon: 'message', section: msg('Investigate') },
   { to: '/scan', label: msg('URL Scanner'), icon: 'link', section: msg('Investigate') },
+  { to: '/incidents', label: msg('Security Incidents'), icon: 'file-text', section: msg('Investigate'), permission: 'incident:read', requiresSoc: true },
   { to: '/history', label: msg('Analysis History'), icon: 'history', section: msg('Investigate') },
   { to: '/demo', label: msg('Guided demo'), icon: 'sparkle', section: msg('Investigate') },
   { to: '/admin/users', label: msg('User Management'), icon: 'users', section: msg('Administration'), permission: 'users:read' },

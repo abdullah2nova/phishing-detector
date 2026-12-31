@@ -289,6 +289,9 @@ Details: [docs/DATABASE.md](docs/DATABASE.md) (architecture, schema, ER diagram,
 
 ### Accounts and sign-in
 
+
+**Optional SOC workflow (Phase 5.1):** escalate owned analyses to a metadata-only incident queue, claim/release cases, record a human disposition and view the versioned timeline. See [SOC setup, access matrix and tests](docs/SOC_INCIDENTS.md). Disabled by default.
+
 Sign-in follows the history store unless `AUTH_ENABLED` says otherwise. Accounts live in PostgreSQL, so there is no sign-in with in-memory history.
 
 | Setup | Sign-in | What the console shows |

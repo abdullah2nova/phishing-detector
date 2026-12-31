@@ -31,6 +31,9 @@ class Permission(str, Enum):
     ANALYSIS_CREATE = "analysis:create"
     HISTORY_READ_OWN = "history:read_own"
     STATS_READ_OWN = "stats:read_own"
+    INCIDENT_CREATE = "incident:create"
+    INCIDENT_READ = "incident:read"
+    INCIDENT_TRIAGE = "incident:triage"
     # Analyst level: aggregate trends across all users -- counts, never content
     STATS_READ_GLOBAL = "stats:read_global"
     # Administration
@@ -49,9 +52,11 @@ _USER = frozenset({
     Permission.ANALYSIS_CREATE,
     Permission.HISTORY_READ_OWN,
     Permission.STATS_READ_OWN,
+    Permission.INCIDENT_CREATE,
+    Permission.INCIDENT_READ,
 })
 
-_ANALYST = _USER | {Permission.STATS_READ_GLOBAL}
+_ANALYST = _USER | {Permission.STATS_READ_GLOBAL, Permission.INCIDENT_TRIAGE}
 
 _ADMIN = _ANALYST | {
     Permission.HISTORY_READ_ALL,

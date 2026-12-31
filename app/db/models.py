@@ -268,3 +268,4 @@ Index(
 # the drift checks and every `Base.metadata` consumer complete (analyses has
 # a foreign key to users, so the metadata is unusable without them).
 from app.db import account_models as _account_models  # noqa: E402,F401
+from app.db import incident_models as _incident_models  # noqa: E402,F401

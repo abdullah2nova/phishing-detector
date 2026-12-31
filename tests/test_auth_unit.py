@@ -149,9 +149,9 @@ class TestPermissionModel(unittest.TestCase):
     def test_the_matrix_is_exactly_as_documented(self) -> None:
         user = {
             "account:read_own", "account:update_own", "sessions:manage_own",
-            "analysis:create", "history:read_own", "stats:read_own",
+            "analysis:create", "history:read_own", "stats:read_own", "incident:create", "incident:read",
         }
-        analyst = user | {"stats:read_global"}
+        analyst = user | {"stats:read_global", "incident:triage"}
         admin = analyst | {
             "history:read_all", "users:read", "users:manage", "sessions:revoke_any", "audit:read", "settings:manage",
         }

@@ -1,0 +1,56 @@
+# Phase 5.1 — SOC incident management (opt-in)
+
+## Goal
+Bridge the detection console and a human security review. A signed-in user escalates a persisted analysis; a reviewer claims an unassigned incident, may release it, or closes it with a structured disposition. The disposition is a human review decision, **not** a new model prediction or automatic training label.
+
+## Quick start (existing authenticated PostgreSQL deployment)
+1. Back up the database and run the existing migration procedure: `flask db upgrade` (revision `0007_soc_incidents`).
+2. Confirm the existing identity signing key and runtime/owner role separation. Set `ENABLE_SOC_INCIDENTS=true`, `STORE_ANALYSIS_HISTORY=true`, and `ENABLE_HISTORY_ENDPOINTS=true` with auth enabled. Restart the application. The feature defaults to off; do not enable it in the local memory workspace.
+3. Sign in as a user, run a scan, open History and choose **Escalate to SOC**; confirm the metadata-only escalation.
+4. In a separate analyst account, open **Security Incidents → Unassigned queue**, claim the case and review the available metadata. Close only with a defensible result; otherwise choose **Inconclusive** or release the case.
+5. Reopen the owner's incident to see the recorded outcome and timeline. No change is made to the original detector output.
+
+## Workflow and permissions
+
+```mermaid
+stateDiagram-v2
+    [*] --> open: owner escalates
+    open --> in_review: analyst claims
+    in_review --> open: assignee or admin releases
+    in_review --> closed: assignee records disposition
+    closed --> [*]
+```
+
+| Role | Create | Read | Triage |
+|---|---|---|---|
+| User | Own analysis | Own incidents | None |
+| Analyst | Own analysis | Own, open queue, assigned to self | Claim, release own assignment, close own assignment |
+| Admin | Own analysis | All incident metadata | Claim, release any assigned case, close own assignment |
+
+A closed incident cannot be reopened in this phase. An admin may release a stuck assignment and claim it again but cannot close a case on another analyst's behalf. Downgrade and source purging are operator actions; cases and timelines cascade when the source analysis is purged, so timelines are append-only for the runtime role, not an independent forensic-retention system.
+
+## API
+All endpoints require the existing authenticated session; POST requests use the existing CSRF policy. IDs are UUIDs. No raw analysis content, links, account emails or arbitrary notes are returned by the SOC API.
+
+| Method and path | Body / query | Result |
+|---|---|---|
+| POST /api/incidents | `{"analysis_id":"uuid"}` | 201 new; 200 existing; 404 not owned or unavailable |
+| GET /api/incidents | scope=mine/queue/assigned/all, status=open/in_review/closed, limit=1..50, offset=0..100000 | Paginated list, has_more |
+| GET /api/incidents/:id | — | Metadata and latest 100 ordered events, events_truncated flag |
+| POST /api/incidents/:id/transition | `{"action":"claim","version":1}`, release, or close with resolution=phishing/benign/inconclusive | Updated incident; 409 invalid/stale transition; 404 invisible |
+
+## Storage and controls
+- Unique source-analysis key prevents duplicate escalation even across concurrent requests.
+- Query filters plus forced RLS use existing transaction-bound signed identity; unsigned and local workspace sessions see no SOC rows.
+- INSERT policy checks ownership and copies only type, risk and score from source. UPDATE grants only lifecycle columns.
+- BEFORE trigger enforces allowed transitions and immutable case facts; AFTER trigger appends one versioned event atomically. Runtime cannot insert, update or delete timeline rows.
+- Optimistic version check prevents double claim and stale decisions. Access to other users' original history is unchanged.
+- Database constraint/DDL downgrade requires explicit destructive authorization (`ALLOW_DESTRUCTIVE_DOWNGRADE=1`) if incidents exist. Prefer leaving schema intact and turning the feature off on rollback.
+
+## Verification
+- `python -m pytest tests/test_soc_domain.py tests/test_soc_incidents.py -q` with disposable PostgreSQL + restricted role configured as in CI.
+- Full backend tests include migration drift and round-trip checks. Frontend CI checks TypeScript, Arabic translation coverage, lint and build.
+- Verify both locales and every role with separate sessions before production enablement. No measured throughput or production-readiness claim is made without running those checks.
+
+## Deliberate limitations and next steps
+Initial scope avoids sharing raw evidence and arbitrary analyst notes, so analysts may need a separately authorized evidence process for a conclusive verdict. No SLA notifications, email integrations, multi-tenant teams, external SIEM/SOAR, independent retention or automatic model feedback in this phase. Historical model results are never rewritten by a human disposition. Next: consent-governed redacted evidence, structured review reports/SLA and audited analyst reassignment.

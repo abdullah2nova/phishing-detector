@@ -372,6 +372,7 @@ class BaseConfig:
     MAX_HISTORY_ITEMS = _get_int("MAX_HISTORY_ITEMS", 1_000, minimum=1)
     STORE_ANALYSIS_HISTORY = _get_bool("STORE_ANALYSIS_HISTORY", False)
     ENABLE_HISTORY_ENDPOINTS = _get_bool("ENABLE_HISTORY_ENDPOINTS", False)
+    ENABLE_SOC_INCIDENTS = _get_bool("ENABLE_SOC_INCIDENTS", False)
 
     # History persistence. DATABASE_URL is a PostgreSQL URL (no default: a
     # database is never created implicitly). HISTORY_BACKEND is "memory" or
@@ -500,6 +501,9 @@ class BaseConfig:
             raise RuntimeError(f"METRICS_TOKEN must be at least {MIN_METRICS_TOKEN_LENGTH} characters.")
         cls._validate_identity_key()
         cls._validate_identity(backend)
+        if cls.ENABLE_SOC_INCIDENTS and not (backend == "database" and cls.auth_enabled()
+                                             and cls.STORE_ANALYSIS_HISTORY and cls.ENABLE_HISTORY_ENDPOINTS):
+            raise RuntimeError("ENABLE_SOC_INCIDENTS requires authenticated PostgreSQL history storage and endpoints.")
 
     @classmethod
     def _validate_identity_key(cls) -> None:
@@ -582,6 +586,7 @@ class TestingConfig(BaseConfig):
     # so a developer's shell environment cannot change test behaviour.
     SECRET_KEY = "testing-only-secret-key-not-for-real-use"
     AUTH_ENABLED = False
+    ENABLE_SOC_INCIDENTS = False
     AUTH_COOKIE_SECURE = False
     AUTH_COOKIE_SAMESITE = "lax"
     CSRF_TRUSTED_ORIGINS: tuple[str, ...] = ()

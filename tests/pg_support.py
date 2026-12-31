@@ -60,7 +60,7 @@ APP_DATABASE_URL = RUNTIME_DATABASE_URL or TEST_DATABASE_URL
 INSPECTION_OPTIONS = "-c phishguard.access=maintenance"
 
 ALL_TABLES = (
-    "detection_indicators, url_findings, analyses, "
+    "soc_incident_events, soc_incidents, detection_indicators, url_findings, analyses, "
     "audit_events, system_settings, account_tokens, user_sessions, users"
 )
 RLS_SCHEMA = "phishguard_rls"

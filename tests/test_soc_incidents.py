@@ -1,0 +1,141 @@
+"""SOC API and real PostgreSQL isolation, including concurrent claims."""
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from uuid import UUID
+
+from sqlalchemy import create_engine, text
+from sqlalchemy.pool import NullPool
+
+import pg_support as pg
+from pg_support import IdentityTestCase, requires_postgres, requires_runtime_role
+
+
+def setUpModule():
+    if pg.TEST_DATABASE_URL:
+        pg.reset_schema()
+
+
+def tearDownModule():
+    pg.dispose()
+
+
+class SocConfig(pg.AuthTestConfig):
+    ENABLE_SOC_INCIDENTS = True
+
+
+@requires_postgres
+class TestSocIncidents(IdentityTestCase):
+    config = SocConfig
+
+    def setUp(self):
+        super().setUp()
+        self.owner = self.user("owner@example.com")
+        self.other = self.user("other@example.com")
+        self.analyst = self.user("analyst@example.com", role="analyst")
+        response = self.owner.post("/api/analyze", {"message": "Private SOC test message, do not copy."})
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.analysis = response.get_json()["id"]
+
+    def create(self):
+        response = self.owner.post("/api/incidents", {"analysis_id": self.analysis})
+        self.assertEqual(response.status_code, 201, response.get_json())
+        return response.get_json()["id"]
+
+    def test_lifecycle_and_minimal_metadata(self):
+        incident = self.create()
+        path = f"/api/incidents/{incident}"
+        duplicate = self.owner.post("/api/incidents", {"analysis_id": self.analysis})
+        self.assertEqual(duplicate.status_code, 200, duplicate.get_json())
+        self.assertEqual(duplicate.get_json()["id"], incident)
+        view = self.analyst.get("/api/incidents?scope=queue").get_json()["results"][0]
+        self.assertIsNone(view["analysis_id"])
+        self.assertEqual(view["status"], "open")
+        self.assertNotIn("input_text", view)
+        self.assertNotIn("result", view)
+        self.assertEqual(self.analyst.get(f"/api/history/{self.analysis}").status_code, 404)
+        claimed = self.analyst.post(path + "/transition", {"action": "claim", "version": 1})
+        self.assertEqual(claimed.status_code, 200, claimed.get_json())
+        self.assertTrue(claimed.get_json()["assigned_to_me"])
+        stale = self.analyst.post(path + "/transition", {"action": "release", "version": 1})
+        self.assertEqual(stale.status_code, 409)
+        released = self.analyst.post(path + "/transition", {"action": "release", "version": 2})
+        self.assertEqual(released.status_code, 200, released.get_json())
+        claimed_again = self.analyst.post(path + "/transition", {"action": "claim", "version": 3})
+        self.assertEqual(claimed_again.status_code, 200, claimed_again.get_json())
+        closed = self.analyst.post(path + "/transition", {"action": "close", "version": 4, "resolution": "inconclusive"})
+        self.assertEqual(closed.status_code, 200, closed.get_json())
+        detail = self.owner.get(path).get_json()
+        self.assertEqual(detail["status"], "closed")
+        self.assertEqual(detail["resolution"], "inconclusive")
+        self.assertEqual([event["action"] for event in detail["events"]],
+                         ["created", "claimed", "released", "claimed", "closed"])
+        self.assertEqual([event["version"] for event in detail["events"]], [1, 2, 3, 4, 5])
+        self.assertTrue(detail["events"][0]["actor_is_me"])
+        self.assertFalse(detail["events"][-1]["actor_is_me"])
+        self.assertNotIn("Private SOC test message", str(detail))
+        self.assertEqual(self.analyst.post(path + "/transition", {"action": "release", "version": 5}).status_code, 409)
+
+    def test_access_and_validation(self):
+        incident = self.create()
+        path = f"/api/incidents/{incident}"
+        self.assertEqual(self.app.test_client().get(path).status_code, 401)
+        self.assertEqual(self.other.get(path).status_code, 404)
+        self.assertEqual(self.other.post("/api/incidents", {"analysis_id": self.analysis}).status_code, 404)
+        self.assertEqual(self.owner.get("/api/incidents?scope=queue").status_code, 403)
+        self.assertEqual(self.owner.post(path + "/transition", {"action": "claim", "version": 1}).status_code, 403)
+        self.assertEqual(self.analyst.post(path + "/transition", {"action": "close", "version": 1, "resolution": "benign"}).status_code, 409)
+        self.assertEqual(self.analyst.post(path + "/transition", {"action": "claim", "version": True}).status_code, 400)
+        self.assertEqual(self.analyst.post(path + "/transition", {"action": "claim", "version": 1, "assignee_id": "fake"}).status_code, 400)
+        self.assertEqual(self.analyst.client.post(path + "/transition", json={"action": "claim", "version": 1}).status_code, 403)
+        self.assertEqual(self.analyst.get("/api/incidents?scope=all").status_code, 403)
+        self.assertEqual(self.analyst.get("/api/incidents?limit=500").status_code, 400)
+
+    def test_competing_analysts_one_claim(self):
+        incident = self.create()
+        path = f"/api/incidents/{incident}"
+        second = self.user("second@example.com", role="analyst")
+        barrier = Barrier(2)
+
+        def claim(browser):
+            barrier.wait(timeout=10)
+            return browser.post(path + "/transition", {"action": "claim", "version": 1}).status_code
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            statuses = list(pool.map(claim, [self.analyst, second]))
+        self.assertEqual(statuses.count(200), 1, statuses)
+        self.assertTrue(all(status in (200, 404, 409) for status in statuses), statuses)
+        detail = self.owner.get(path).get_json()
+        self.assertEqual([event["action"] for event in detail["events"]], ["created", "claimed"])
+        self.assertEqual(detail["version"], 2)
+
+    def test_flag_off_keeps_incidents_unavailable(self):
+        self.use_config(pg.AuthTestConfig)
+        # Session remains valid in the fresh application; the route is absent.
+        self.assertNotIn("soc_enabled", self.app.test_client().get("/api/auth/session").get_json())
+        self.assertFalse(any(rule.rule.startswith("/api/incidents") for rule in self.app.url_map.iter_rules()))
+
+    def test_source_purge_removes_incident_and_timeline(self):
+        incident = self.create()
+        pg.execute("DELETE FROM analyses WHERE id = :id", id=UUID(self.analysis))
+        self.assertEqual(self.owner.get(f"/api/incidents/{incident}").status_code, 404)
+
+
+@requires_runtime_role
+class TestSocPrivileges(IdentityTestCase):
+    config = SocConfig
+
+    def test_runtime_cannot_forge_or_modify_events(self):
+        engine = create_engine(pg.RUNTIME_DATABASE_URL, poolclass=NullPool, hide_parameters=True)
+        try:
+            with engine.connect() as connection:
+                self.assertEqual(connection.execute(text("SELECT count(*) FROM soc_incidents")).scalar(), 0)
+                self.assertEqual(connection.execute(text("SELECT count(*) FROM soc_incident_events")).scalar(), 0)
+                for privilege in ("INSERT", "UPDATE", "DELETE", "TRUNCATE"):
+                    self.assertFalse(connection.execute(text(
+                        "SELECT has_table_privilege(current_user, 'soc_incident_events', :p)"
+                    ), {"p": privilege}).scalar())
+                self.assertFalse(connection.execute(text(
+                    "SELECT has_column_privilege(current_user, 'soc_incidents', 'owner_id', 'UPDATE')"
+                )).scalar())
+        finally:
+            engine.dispose()
