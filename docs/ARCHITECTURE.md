@@ -2,10 +2,13 @@
 
 Phishing Guard is one Flask API, one static web console and one PostgreSQL
 database. There are no background workers, queues or other services. The
-analysis itself runs in the API process and makes no network calls; the only
-optional outbound call is to the AI provider.
+local request analysis runs in the API process without visiting URLs; an
+optional configured AI provider may receive requests. Account email delivery
+is independently configured. Offline experimental models do not decide runtime
+verdicts.
 
-Related: [DEPLOYMENT.md](DEPLOYMENT.md) (how to run it),
+Related: [PROJECT_CLOSEOUT.md](PROJECT_CLOSEOUT.md) (verified engineering handover),
+[DEPLOYMENT.md](DEPLOYMENT.md) (how to run it),
 [ENVIRONMENT.md](ENVIRONMENT.md) (settings), [SECURITY.md](SECURITY.md)
 (threat model), [DATABASE.md](DATABASE.md) (schema),
 [ROW_LEVEL_SECURITY.md](ROW_LEVEL_SECURITY.md) and
@@ -44,7 +47,7 @@ flowchart LR
 |---|---|---|---|
 | **web** | nginx serving the Vite production build; proxies `/api/*` and `/health*` to the API on the same origin | none | none |
 | **api** | Flask application (app factory `app.create_app`) served by Gunicorn `gthread` workers (`wsgi:app`) | `SECRET_KEY`, `DB_IDENTITY_KEY`, runtime database password, optional AI and SMTP keys | none (rate-limit counters and AI budgets live in PostgreSQL, migration 0005) |
-| **PostgreSQL** | analyses, accounts, sessions, audit trail, identity keys, shared rate-limit counters | role passwords, stored identity key | all persistent state |
+| **PostgreSQL** | analyses, accounts, sessions, audit trail, identity keys, shared rate-limit counters, SOC incidents and events | role passwords, stored identity key | all persistent state |
 | **migrate** | the API image run once per operation with the owner's credentials: migrations, identity keys, administrators | owner password | none |
 | **AI provider** | optional second opinion on message text | — | external |
 

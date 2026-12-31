@@ -2,6 +2,14 @@
 
 A phishing and social-engineering detection platform: a Flask API that uses layered rule-based heuristics plus optional AI-powered semantic analysis, and a React + TypeScript analyst console (`frontend/`) for investigating messages and URLs, reviewing history, and reporting on trends. Backed by PostgreSQL, it adds accounts: server-side sessions, three roles, history that each user sees only for themselves, and an audit log.
 
+## Start here — engineering review
+
+**`1.0.0-rc.1` review candidate.** The Phase 2–5.5 implementation passed the [recorded CI checks](https://github.com/abdullah2nova/phishing-detector/actions/runs/53022656420) on the source snapshot. No production deployment is authorized; the offline ML release decision remains `HOLD`.
+
+- [Final engineering handover and verified results](docs/PROJECT_CLOSEOUT.md)
+- [Seven-minute portfolio / interview demo](docs/PORTFOLIO_DEMO.md)
+- [Machine-readable evidence and verification procedure](docs/closeout-evidence.json)
+
 > **Quick start (Windows, two terminals)**
 > ```powershell
 > # Terminal 1 — API on http://127.0.0.1:5000
@@ -20,14 +28,14 @@ Phishing attacks continue to be a leading cause of data breaches and credential 
 
 ## Solution
 
-PhishGuard implements a three-layer detection system:
+PhishGuard combines local detection layers with an optional AI provider:
 
 1. **Keyword Analysis** – Detects high-risk terms (passwords, financial requests, urgency language)
 2. **URL Analysis** – Scores URLs based on explainable signals (IP addresses, typosquatting, impersonation)
 3. **Pattern Recognition** – Categorizes social-engineering tactics (urgency, fear, credential requests)
 4. **Optional AI Layer** – Semantic analysis via Claude API for context-aware assessment (optional, gracefully disabled)
 
-Every score includes detailed reasoning, making verdicts transparent and auditable.
+Results present scored indicators and their limitations. A risk score is not confirmation that content is malicious or safe.
 
 ## Features
 
@@ -36,7 +44,7 @@ Every score includes detailed reasoning, making verdicts transparent and auditab
 - ✅ **Brand Protection** – Detects brand impersonation and typosquatting
 - ✅ **Punycode Detection** – Identifies homograph attacks via internationalized domains
 - ✅ **Typosquatting** – Edit-distance matching against known brands
-- ✅ **Optional AI** – Calls Claude Haiku 4.5 when API key is configured; works perfectly without it
+- ✅ **Optional AI** – Uses an optional configured AI provider; the local rule engine works without it
 - ✅ **RESTful API** – JSON-based message and URL analysis endpoints
 - ✅ **History Tracking** – Message analyses *and* URL scans, filterable by type, risk level, and text. Persistent in **PostgreSQL** when `DATABASE_URL` is set; in-memory otherwise (see [Database](#database-postgresql))
 - ✅ **Reporting Data** – `/api/stats` provides per-type breakdowns, a daily timeline, tactic and indicator counts
@@ -44,7 +52,7 @@ Every score includes detailed reasoning, making verdicts transparent and auditab
 - ✅ **Database-Enforced Isolation** – PostgreSQL row-level security repeats every ownership check inside the database, so a query that forgets its filter still returns only the caller's rows. The application connects as a restricted role that cannot delete history, change the schema or switch the policies off (see [docs/ROW_LEVEL_SECURITY.md](docs/ROW_LEVEL_SECURITY.md))
 - ✅ **Signed Database Identity** – Every identity the database trusts carries an HMAC signature bound to one connection and one transaction, and every account change goes through narrow database functions. Someone who steals the runtime role's password, or injects SQL outside a request, cannot claim to be another user, read other sessions, or change roles (see [docs/IDENTITY_TRUST.md](docs/IDENTITY_TRUST.md))
 - ✅ **Analyst Web Console** – Dashboard, Message Analyzer, URL Scanner, History, Threat Reports, Settings, plus sign-in, account and administration pages (see [Web console](#web-console))
-- ✅ **Production-Ready Architecture** – Clean separation of concerns, error handling, type hints
+- ✅ **Production-like Architecture and CI** – Clean separation of concerns, error handling, type hints, and disposable-stack validation; not a production deployment or external audit
 
 ## How It Works
 

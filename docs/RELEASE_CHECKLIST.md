@@ -4,12 +4,12 @@ How a Phishing Guard release is identified, built, verified, shipped and
 rolled back. The other documents hold the details; this one is the list to
 walk through, in order, for every release.
 
-> **Current release candidate: `1.0.0-rc.1`** (the `VERSION` file), on the
-> `development` branch. It is **prepared, not deployed**. No hosting,
-> production database or production secret exists yet. The Git tag
-> `v1.0.0-rc.1` has **not** been created: tagging, merging to `main` and any
-> deployment need the owner's approval. Passing CI does not by itself make a
-> release safe to put in front of users (§ 8).
+> **Current review candidate: `1.0.0-rc.1`** (the `VERSION` file), in
+> [PR #2](https://github.com/abdullah2nova/phishing-detector/pull/2) targeting
+> `development`. See [PROJECT_CLOSEOUT.md](PROJECT_CLOSEOUT.md) for the
+> verified source snapshot. The closeout does not create a release tag,
+> merge or deploy. Owner approval and operational checks are required before
+> release. Passing CI does not by itself make a public launch safe (§ 8).
 
 ## 1. Release identity
 
@@ -18,7 +18,7 @@ walk through, in order, for every release.
 | Version | `VERSION` (one line) | `MAJOR.MINOR.PATCH`, optionally `-alpha.N`, `-beta.N` or `-rc.N`. Anything else reads as `unknown` |
 | Console version | `frontend/package.json`, `frontend/package-lock.json` | the same string (`tests/test_release.py` checks it) |
 | Running version | `phishguard_build_info{version="…"} 1` on each API instance's `/metrics` | the API image copies `VERSION`; the CI smoke test checks the built image reports it |
-| Schema | `flask --app wsgi db status` | `1.0.0-rc.1` expects `0006_rate_limit_window_race` |
+| Schema | `flask --app wsgi db status` | the reviewed candidate expects `0008_soc_backup_access` |
 | Source | the commit the images were built from | record its full hash with the release |
 | Images | registry digests (`sha256:…`) | deploy and roll back by digest, never by a moving tag |
 
@@ -41,6 +41,7 @@ accepted.
 | Load smoke (normal mix, saturation, database partition) | CI `docker` job | `loadtest/summarize.py` checks |
 | Full benchmark set | `[benchmark]` in a commit message, or Actions → Benchmark → all | [PERFORMANCE.md](PERFORMANCE.md); needed when the request path, limits or database access changed |
 | PgBouncer probes | `.github/workflows/pgbouncer.yml` | informational: no pooler is supported ([SCALABILITY.md § 4.1](SCALABILITY.md#41-connection-poolers-pgbouncer)) |
+| Evidence integrity and regression checks | CI `repository` job; `python scripts/verify_closeout.py` | verifies pinned artifact hashes and offline release status; not a fresh CI attestation |
 | Security review of the changes | [SECURITY.md](SECURITY.md) § 10 style: internal review, risks decided | not an external penetration test |
 
 Read CI results on the run page; do not accept "green" without opening a
@@ -88,14 +89,15 @@ failed or skipped annotation.
 1. **Back up** and check the backup restores ([DISASTER_RECOVERY.md § 3](DISASTER_RECOVERY.md#3-procedures)).
    Keep it until the release is confirmed.
 2. Promote the CI-built image digests.
-3. Migrations: `1.0.0-rc.1` adds `0006`, which replaces one function body
-   (no table change). Readiness reports `schema: outdated` while code and
-   schema differ, so follow the maintenance-window order in
+3. Migrations: the reviewed candidate adds SOC tables (`0007`) and owner-only
+   backup access (`0008`). Do not skip the verified backup and maintenance
+   window. Readiness reports `schema: outdated` while code and schema differ,
+   so follow the maintenance-window order in
    [DEPLOYMENT.md § 4](DEPLOYMENT.md#4-releases): drain → `flask db upgrade`
    (owner credentials) → roll out → readiness → reopen.
 4. Verify on every instance: `/health/ready` 200 with row security and
    identity trust `enforced`; `phishguard_build_info{version="1.0.0-rc.1"}`;
-   `flask db status` shows `0006_rate_limit_window_race`; a sign-in and an
+   `flask db status` shows `0008_soc_backup_access`; a sign-in and an
    analysis work; metrics show no `5xx` growth.
 
 ## 6. Roll back
@@ -103,7 +105,8 @@ failed or skipped annotation.
 | Situation | Action |
 |---|---|
 | New code misbehaves, schema unchanged | redeploy the previous image digests; confirm the old version on `/metrics` |
-| Released with `0006` and must go back to code that expects `0005` | `flask --app wsgi db downgrade 0005_shared_rate_limits` (owner credentials; restores the 0005 function body, keeps counters), then redeploy the previous digests. The 0005 body has the boundary race fixed by 0006, so do this only if the old code is needed ([DATABASE_OPERATIONS.md](DATABASE_OPERATIONS.md)) |
+| SOC feature misbehaves, current code and schema compatible | Disable `ENABLE_SOC_INCIDENTS`; verify access and health. Do not downgrade SOC tables just to turn off the feature. See [SOC_INCIDENTS.md](SOC_INCIDENTS.md). |
+| New schema is incompatible with the previous release | Stop writes; restore a verified pre-release backup into a new database in a maintenance window and validate it before reconnecting the previous image digests. Destructive downgrades require separate review and explicit approval ([DATABASE_OPERATIONS.md](DATABASE_OPERATIONS.md)). |
 | Data damaged by a release | stop writes, restore the pre-release backup into a new database, point the previous release at it ([DISASTER_RECOVERY.md](DISASTER_RECOVERY.md)) |
 
 Afterwards: record what happened, keep the failed release's digests for
@@ -136,9 +139,8 @@ Before the first production release, each line needs an owner and a yes:
 
 ## 8. Status of `1.0.0-rc.1`
 
-All gates in § 2 are automated and run on GitHub-hosted runners for every
-push; the results for the release-candidate commits are recorded in the
-final report of the release work and on each Actions run page. § 7 is open:
-nothing there can be done without the owner's decisions and accounts. The
-candidate is therefore ready for a **staging** deployment once a staging
-platform exists, and not yet for production.
+The [engineering closeout](PROJECT_CLOSEOUT.md) records the passed checks
+for the pinned Phase 2–5.5 source snapshot, including short load smoke tests.
+A full target-platform benchmark and external security review are outstanding;
+not every gate in § 2 runs on each push. § 7 remains an owner-approved
+operational checklist. The review candidate is not a production release.
