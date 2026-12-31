@@ -90,6 +90,68 @@ class TestSocIncidents(IdentityTestCase):
         self.assertEqual(self.analyst.get("/api/incidents?scope=all").status_code, 403)
         self.assertEqual(self.analyst.get("/api/incidents?limit=500").status_code, 400)
 
+    def test_reports_scope_counts_and_first_claim_timing(self):
+        incident = self.create()
+        path = f"/api/incidents/{incident}/transition"
+        report = "/api/incidents/report"
+        mine = self.owner.get(report + "?scope=mine&days=7")
+        self.assertEqual(mine.status_code, 200, mine.get_json())
+        data = mine.get_json()
+        self.assertEqual(data["total"], 1)
+        self.assertEqual(data["status_counts"], {"open": 1, "in_review": 0, "closed": 0})
+        self.assertEqual(sum(data["risk_counts"].values()), 1)
+        self.assertEqual(data["claimed_sample"], 0)
+        self.assertIsNone(data["mean_claim_seconds"])
+        self.assertIsNone(data["mean_close_seconds"])
+        self.assertEqual(self.other.get(report).get_json()["total"], 0)
+        self.assertEqual(self.owner.get(report + "?scope=all").status_code, 403)
+        self.assertEqual(self.analyst.get(report + "?scope=all").status_code, 403)
+        self.assertEqual(self.app.test_client().get(report).status_code, 401)
+        for query in ("?days=0", "?days=365", "?days=abc", "?scope=unknown"):
+            self.assertEqual(self.owner.get(report + query).status_code, 400)
+        self.assertEqual(self.analyst.get(report + "?scope=queue").get_json()["total"], 1)
+
+        self.assertEqual(self.analyst.post(path, {"action": "claim", "version": 1}).status_code, 200)
+        self.assertEqual(self.analyst.post(path, {"action": "release", "version": 2}).status_code, 200)
+        self.assertEqual(self.analyst.post(path, {"action": "claim", "version": 3}).status_code, 200)
+        self.assertEqual(self.analyst.post(path, {"action": "close", "version": 4,
+                                                "resolution": "benign"}).status_code, 200)
+        data = self.analyst.get(report + "?scope=assigned&days=30").get_json()
+        self.assertEqual(data["total"], 1)
+        self.assertEqual(data["status_counts"]["closed"], 1)
+        self.assertEqual(data["resolution_counts"]["benign"], 1)
+        self.assertEqual(data["claimed_sample"], 1)  # two claims, one case
+        self.assertEqual(data["closed_sample"], 1)
+        self.assertGreaterEqual(data["mean_claim_seconds"], 0)
+        self.assertGreaterEqual(data["mean_close_seconds"], data["mean_claim_seconds"])
+        self.assertNotIn(self.analysis, str(data))
+        self.assertNotIn("Private SOC test message", str(data))
+        self.assertEqual(self.analyst.get(report + "?scope=queue").get_json()["total"], 0)
+        self.assertEqual(self.other.get(report).get_json()["total"], 0)
+        admin = self.user("report-admin@example.com", role="admin")
+        self.assertEqual(admin.get(report + "?scope=all&days=90").get_json()["total"], 1)
+
+    def test_risk_filter_and_priority_order(self):
+        self.create()
+        response = self.owner.post("/api/analyze", {"message": "URGENT verify your account now at http://example.test/login"})
+        self.assertEqual(response.status_code, 200, response.get_json())
+        second = self.owner.post("/api/incidents", {"analysis_id": response.get_json()["id"]})
+        self.assertEqual(second.status_code, 201, second.get_json())
+        results = self.owner.get("/api/incidents?order=priority").get_json()["results"]
+        self.assertEqual(len(results), 2)
+        risk_rank = {"HIGH": 0, "MEDIUM": 1, "LOW": 2}
+        def rank(row):
+            return risk_rank[row["risk_level"]], -row["score"]
+
+        self.assertEqual([rank(row) for row in results], sorted(rank(row) for row in results))
+        risk = results[0]["risk_level"]
+        filtered = self.owner.get("/api/incidents?risk=" + risk).get_json()["results"]
+        self.assertTrue(filtered)
+        self.assertTrue(all(row["risk_level"] == risk for row in filtered))
+        for query in ("?risk=unknown", "?order=score%20DESC", "?order=unknown"):
+            self.assertEqual(self.owner.get("/api/incidents" + query).status_code, 400)
+        self.assertEqual(self.other.get("/api/incidents?order=priority").get_json()["results"], [])
+
     def test_competing_analysts_one_claim(self):
         incident = self.create()
         path = f"/api/incidents/{incident}"

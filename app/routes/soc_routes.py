@@ -48,34 +48,134 @@ def _get(session, incident_id, principal):
     return row
 
 
+# All SQL fragments are fixed literals; request values only select a known
+# predicate/order or are bound parameters. RLS remains a second independent gate.
+SCOPES = {"mine": "owner_id = :actor", "queue": "status = 'open'",
+          "assigned": "assignee_id = :actor", "all": "TRUE"}
+RISK_LEVELS = frozenset({"LOW", "MEDIUM", "HIGH"})
+ORDERS = {
+    "updated": "updated_at DESC, id DESC",
+    "priority": "CASE WHEN status = 'closed' THEN 1 ELSE 0 END, "
+                "CASE risk_level WHEN 'HIGH' THEN 0 WHEN 'MEDIUM' THEN 1 ELSE 2 END, "
+                "score DESC, created_at ASC, id ASC",
+}
+REPORT_DAYS = frozenset({7, 30, 90})
+
+
+def _scope(principal):
+    scope = request.args.get("scope", "mine")
+    if scope not in SCOPES:
+        raise ValidationError("Invalid incident filter.")
+    if scope != "mine" and not principal.can(Permission.INCIDENT_TRIAGE):
+        raise PermissionDenied()
+    if scope == "all" and not principal.can(Permission.USERS_READ):
+        raise PermissionDenied()
+    # Even if RLS were misconfigured, no scope bypasses this visibility check.
+    predicate = ("(" + SCOPES[scope] + ") AND "
+                 "(owner_id = :actor OR (:triage AND "
+                 "(status = 'open' OR assignee_id = :actor OR :admin)))")
+    return scope, predicate, {"actor": principal.user_id,
+                              "triage": principal.can(Permission.INCIDENT_TRIAGE),
+                              "admin": principal.can(Permission.USERS_READ)}
+
+
 @soc_bp.get("")
 @require_permission(Permission.INCIDENT_READ)
 def list_incidents():
     principal = require_principal()
-    scope = request.args.get("scope", "mine")
-    status = request.args.get("status")
-    if scope not in {"mine", "queue", "assigned", "all"} or (status is not None and status not in STATUSES):
+    _, predicate, params = _scope(principal)
+    status, risk = request.args.get("status"), request.args.get("risk")
+    order = request.args.get("order", "updated")
+    if ((status is not None and status not in STATUSES)
+            or (risk is not None and risk not in RISK_LEVELS) or order not in ORDERS):
         raise ValidationError("Invalid incident filter.")
-    if scope in {"queue", "assigned", "all"} and not principal.can(Permission.INCIDENT_TRIAGE):
-        raise PermissionDenied()
-    if scope == "all" and not principal.can(Permission.USERS_READ):
-        raise PermissionDenied()
     try:
         offset, limit = int(request.args.get("offset", "0")), int(request.args.get("limit", "25"))
     except ValueError:
         raise ValidationError("Invalid incident pagination.") from None
     if not 0 <= offset <= 100_000 or not 1 <= limit <= 50:
         raise ValidationError("Invalid incident pagination.")
-    predicate = {"mine": "owner_id = :actor", "queue": "status = 'open'",
-                 "assigned": "assignee_id = :actor", "all": "TRUE"}[scope]
-    params = {"actor": principal.user_id, "status": status, "offset": offset, "limit": limit + 1}
+    params.update(offset=offset, limit=limit + 1)
     if status is not None:
         predicate += " AND status = :status"
+        params["status"] = status
+    if risk is not None:
+        predicate += " AND risk_level = :risk"
+        params["risk"] = risk
     with transaction(read_only=True) as session:
         rows = session.execute(text(f"SELECT {COLS} FROM public.soc_incidents WHERE {predicate} "
-                                    "ORDER BY updated_at DESC, id DESC LIMIT :limit OFFSET :offset"), params).all()
+                                    f"ORDER BY {ORDERS[order]} LIMIT :limit OFFSET :offset"), params).all()
         return jsonify({"results": [_view(row, principal.user_id) for row in rows[:limit]],
                         "offset": offset, "limit": limit, "has_more": len(rows) > limit})
+
+
+@soc_bp.get("/report")
+@require_permission(Permission.INCIDENT_READ)
+def incident_report():
+    """Aggregate one creation-time cohort; no raw message or identity joins."""
+    principal = require_principal()
+    scope, predicate, params = _scope(principal)
+    try:
+        days = int(request.args.get("days", "30"))
+    except ValueError:
+        raise ValidationError("Invalid incident filter.") from None
+    if days not in REPORT_DAYS:
+        raise ValidationError("Invalid incident filter.")
+    params["days"] = days
+    with transaction(read_only=True) as session:
+        # Bound the expensive read independently of the client timeout.
+        session.execute(text("SET LOCAL statement_timeout = '5s'"))
+        row = session.execute(text(f"""
+            WITH scoped AS MATERIALIZED (
+                SELECT id, version, created_at, status, risk_level, resolution
+                FROM public.soc_incidents
+                WHERE {predicate}
+                  AND created_at >= statement_timestamp() - make_interval(days => :days)
+                  AND created_at <= statement_timestamp()
+            ), timed AS (
+                SELECT i.*, e.first_claim_at, e.closed_at
+                FROM scoped i
+                LEFT JOIN LATERAL (
+                    SELECT min(occurred_at) FILTER (WHERE action = 'claimed') AS first_claim_at,
+                           min(occurred_at) FILTER (WHERE action = 'closed') AS closed_at
+                    FROM public.soc_incident_events
+                    WHERE incident_id = i.id AND version <= i.version
+                ) e ON TRUE
+            )
+            SELECT statement_timestamp() AS generated_at,
+                count(*) AS total,
+                count(*) FILTER (WHERE status = 'open') AS open_count,
+                count(*) FILTER (WHERE status = 'in_review') AS review_count,
+                count(*) FILTER (WHERE status = 'closed') AS closed_count,
+                count(*) FILTER (WHERE risk_level = 'HIGH') AS high_count,
+                count(*) FILTER (WHERE risk_level = 'MEDIUM') AS medium_count,
+                count(*) FILTER (WHERE risk_level = 'LOW') AS low_count,
+                count(*) FILTER (WHERE risk_level = 'HIGH' AND status <> 'closed') AS high_active,
+                count(*) FILTER (WHERE resolution = 'phishing') AS phishing_count,
+                count(*) FILTER (WHERE resolution = 'benign') AS benign_count,
+                count(*) FILTER (WHERE resolution = 'inconclusive') AS inconclusive_count,
+                count(first_claim_at) AS claimed_sample,
+                count(closed_at) AS closed_sample,
+                avg(extract(epoch FROM first_claim_at - created_at)) AS mean_claim_seconds,
+                avg(extract(epoch FROM closed_at - created_at)) AS mean_close_seconds
+            FROM timed
+        """), params).one()
+
+    def mean(value):
+        return None if value is None else round(float(value), 3)
+
+    return jsonify({
+        "scope": scope, "days": days, "generated_at": row.generated_at.isoformat(),
+        "total": row.total,
+        "status_counts": {"open": row.open_count, "in_review": row.review_count, "closed": row.closed_count},
+        "risk_counts": {"HIGH": row.high_count, "MEDIUM": row.medium_count, "LOW": row.low_count},
+        "high_active": row.high_active,
+        "resolution_counts": {"phishing": row.phishing_count, "benign": row.benign_count,
+                              "inconclusive": row.inconclusive_count},
+        "claimed_sample": row.claimed_sample, "closed_sample": row.closed_sample,
+        "mean_claim_seconds": mean(row.mean_claim_seconds),
+        "mean_close_seconds": mean(row.mean_close_seconds),
+    })
 
 
 @soc_bp.post("")

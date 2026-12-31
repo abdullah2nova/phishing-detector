@@ -7,6 +7,23 @@
  * dictionary covers every interface string and keeps every placeholder.
  */
 export const AR: Readonly<Record<string, string>> = {
+  "Sort incidents": "ترتيب الحوادث",
+  "Priority first": "الأولوية أولًا",
+  "Recently updated": "الأحدث تحديثًا",
+  "SOC performance report": "تقرير أداء العمليات الأمنية",
+  "Incidents created in the selected period and visible in the selected scope.": "الحوادث المنشأة خلال الفترة المحددة والمرئية ضمن النطاق المختار.",
+  "Report period": "فترة التقرير",
+  "Last 7 days": "آخر 7 أيام",
+  "Last 30 days": "آخر 30 يومًا",
+  "Last 90 days": "آخر 90 يومًا",
+  "Export SOC CSV": "تصدير تقرير SOC بصيغة CSV",
+  "Total incidents": "إجمالي الحوادث",
+  "Active high-risk incidents": "الحوادث النشطة عالية الخطورة",
+  "Mean time to first claim (min)": "متوسط وقت الاستلام الأول (دقيقة)",
+  "Mean time to close (min)": "متوسط وقت الإغلاق (دقيقة)",
+  "Sample: {count} incidents": "حجم العينة: {count} حادثة",
+  "Times start at escalation, not attack onset. Missing timestamps are excluded; no sample is shown as a dash. Register filters do not change the report.": "تبدأ المدد عند التصعيد، لا عند بدء الهجوم. تُستبعد الطوابع الزمنية المفقودة، وتظهر شرطة عند عدم وجود عينة. لا تغيّر مرشحات السجل التقرير.",
+  "Report generated": "وقت إنشاء التقرير",
   "Escalate your own analyses to SOC": "تصعيد تحليلاتك إلى فريق العمليات الأمنية",
   "Read permitted security incidents": "عرض الحوادث الأمنية المسموح بها",
   "Triage assigned security incidents": "فرز الحوادث الأمنية المسندة",

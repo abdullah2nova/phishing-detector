@@ -55,3 +55,24 @@ All endpoints require the existing authenticated session; POST requests use the 
 
 ## Deliberate limitations and next steps
 Initial scope avoids sharing raw evidence and arbitrary analyst notes, so analysts may need a separately authorized evidence process for a conclusive verdict. No SLA notifications, email integrations, multi-tenant teams, external SIEM/SOAR, independent retention or automatic model feedback in this phase. Historical model results are never rewritten by a human disposition. Next: consent-governed redacted evidence, structured review reports/SLA and audited analyst reassignment.
+
+## Phase 5.2 — security operations reporting and priority queue
+
+The same opt-in SOC feature now includes a scoped performance report. The register can filter by immutable detector risk level (`LOW`, `MEDIUM`, `HIGH`) and sort by priority or most recently updated. Priority order is active before closed, high before medium before low, score descending, then oldest escalation and stable ID. This is a deterministic triage aid, not another detection model or a human severity override.
+
+| Method / path | Query | Meaning |
+|---|---|---|
+| GET /api/incidents | existing args + risk=LOW/MEDIUM/HIGH, order=priority/updated | Server-side filtering and deterministic ordering before pagination |
+| GET /api/incidents/report | scope=mine/queue/assigned/all, days=7/30/90 (default 30) | Aggregate of incidents created within the rolling period as of one statement timestamp |
+
+The report uses the current incident visibility and scope rules (owner, open queue, assigned, admin all). Both the explicit application predicate and signed-context database RLS apply. It does not widen history access. The current register status/risk/order filters do not change the report cohort. Term definitions:
+
+- **Mean time to first claim**: first recorded claim minus escalation creation; each case contributes at most once even if reclaimed. Unclaimed cases are excluded.
+- **Mean time to close**: recorded close minus escalation creation; only cases with a close event contribute. This is review closure, not proof of security remediation.
+- Both means return seconds in the API/export, minutes in UI, with sample sizes. With no relevant events, the mean is null (empty CSV cell / UI dash). It is not a zero-second result.
+- Total, current status, detector-risk distribution, active high-risk counts and structured review outcomes are aggregates of the same creation cohort. A queue report intentionally covers currently open cases, not historical throughput.
+- **MTTD is unavailable**: the system does not observe actual attack onset. Do not claim MTTD, remediation MTTR, measured SLA compliance, or production results without the underlying evidence.
+
+Reporting runs a read-only, parameter-bound PostgreSQL aggregate over the immutable incident/event records (no joins to message text or users); a local five-second database statement timeout bounds the query. CSV export is generated from the currently loaded report, uses a fixed versioned schema and contains only aggregate values, scope, cohort period and generation timestamp. It does not include raw evidence, account identifiers, per-incident IDs, or free-form fields. Scope changes/reloads hide the previously loaded report and disable export until the current result is available. No new API dependency, paid service, privilege, or migration is required. The report is not an external compliance filing or independently retained forensic record.
+
+Verification: PostgreSQL role/visibility, period validation, risk sorting and event-sample tests; frontend report/CSV tests; real browser smoke checks the outsider aggregate, admin closure counts and owner CSV download and Arabic report heading. Full CI must pass before merging. The existing opt-in flag and ML promotion HOLD are unchanged.

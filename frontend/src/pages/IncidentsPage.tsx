@@ -4,6 +4,8 @@ import { useAuth } from '../app/auth'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { Notice } from '../components/ui/Notice'
+import { SocPerformanceReport } from './SocPerformanceReport'
+import type { SocReport } from '../utils/socReport'
 import { PageHeader } from '../components/ui/PageHeader'
 import { EmptyState, ErrorState, LoadingState } from '../components/ui/StateViews'
 import { useApiQuery } from '../hooks/useApiQuery'
@@ -15,6 +17,8 @@ type Status = 'open' | 'in_review' | 'closed'
 type Resolution = 'phishing' | 'benign' | 'inconclusive'
 type Scope = 'mine' | 'queue' | 'assigned' | 'all'
 type Action = 'claim' | 'release' | 'close'
+type Risk = 'LOW' | 'MEDIUM' | 'HIGH'
+type Order = 'priority' | 'updated'
 
 interface Incident {
   id: string
@@ -67,6 +71,9 @@ export function IncidentsPage() {
   const [scope, setScope] = useState<Scope>('mine')
   const [offset, setOffset] = useState(0)
   const [status, setStatus] = useState<Status | ''>('')
+  const [risk, setRisk] = useState<Risk | ''>('')
+  const [order, setOrder] = useState<Order>('priority')
+  const [days, setDays] = useState(30)
   const [selected, setSelected] = useState<string | null>(null)
   const [resolution, setResolution] = useState<Resolution>('inconclusive')
   const [busy, setBusy] = useState(false)
@@ -74,8 +81,10 @@ export function IncidentsPage() {
   const [confirmation, setConfirmation] = useState(false)
 
   const effectiveScope = (scope === 'all' && !admin) || (!triage && scope !== 'mine') ? 'mine' : scope
-  const list = useApiQuery<IncidentPage>(enabled ? JSON.stringify([auth.user?.id, effectiveScope, offset, status]) : null,
-    (signal) => apiRequest('/api/incidents', { query: { scope: effectiveScope, offset, limit: pageSize, status }, signal }))
+  const list = useApiQuery<IncidentPage>(enabled ? JSON.stringify([auth.user?.id, effectiveScope, offset, status, risk, order]) : null,
+    (signal) => apiRequest('/api/incidents', { query: { scope: effectiveScope, offset, limit: pageSize, status, risk, order }, signal }))
+  const report = useApiQuery<SocReport>(enabled ? JSON.stringify([auth.user?.id, effectiveScope, days]) : null,
+    (signal) => apiRequest('/api/incidents/report', { query: { scope: effectiveScope, days }, signal }))
   const detail = useApiQuery<Detail>(enabled && selected ? `${auth.user?.id}:${selected}` : null,
     (signal) => apiRequest(`/api/incidents/${encodeURIComponent(selected ?? '')}`, { signal }))
   const item = !detail.isLoading && !detail.error && detail.data?.id === selected ? detail.data : undefined
@@ -90,6 +99,7 @@ export function IncidentsPage() {
   function refresh() {
     list.reload()
     detail.reload()
+    report.reload()
   }
   async function create() {
     if (!analysis || busy) return
@@ -99,6 +109,7 @@ export function IncidentsPage() {
       const created = await apiRequest<Incident>('/api/incidents', { method: 'POST', body: { analysis_id: analysis } })
       changeScope('mine')
       setStatus('')
+      setRisk('')
       setSelected(created.id)
       setParams({}, { replace: true })
       refresh()
@@ -121,6 +132,7 @@ export function IncidentsPage() {
       if (action === 'claim') {
         changeScope('assigned')
         setStatus('')
+        setRisk('')
         setSelected(item.id)
       }
       refresh()
@@ -151,23 +163,42 @@ export function IncidentsPage() {
           </Card>
         )}
         {mutationError && <ErrorState error={mutationError} />}
+        <div className="row">
+          <label>{t('Incident scope')}{' '}
+            <select value={effectiveScope} disabled={busy} onChange={(event) => changeScope(event.target.value as Scope)}>
+              <option value="mine">{t('Mine')}</option>
+              {triage && <option value="queue">{t('Unassigned queue')}</option>}
+              {triage && <option value="assigned">{t('Assigned to me')}</option>}
+              {admin && <option value="all">{t('All incidents')}</option>}
+            </select>
+          </label>
+        </div>
+        <SocPerformanceReport query={report} days={days} onDaysChange={setDays} disabled={busy} />
         <div className="grid grid--main-side">
           <Card title={t('Incident register')}>
             <div className="row">
-              <label>{t('Incident scope')}{' '}
-                <select value={effectiveScope} disabled={busy} onChange={(event) => changeScope(event.target.value as Scope)}>
-                  <option value="mine">{t('Mine')}</option>
-                  {triage && <option value="queue">{t('Unassigned queue')}</option>}
-                  {triage && <option value="assigned">{t('Assigned to me')}</option>}
-                  {admin && <option value="all">{t('All incidents')}</option>}
-                </select>
-              </label>
               <label>{t('Status')}{' '}
                 <select value={status} disabled={busy} onChange={(event) => {
                   setStatus(event.target.value as Status | ''); setOffset(0); setSelected(null); setConfirmation(false)
                 }}>
                   <option value="">{t('All')}</option>
                   {Object.entries(statusNames).map(([value, name]) => <option key={value} value={value}>{t(name)}</option>)}
+                </select>
+              </label>
+              <label>{t('Risk level')}{' '}
+                <select value={risk} disabled={busy} onChange={(event) => {
+                  setRisk(event.target.value as Risk | ''); setOffset(0); setSelected(null); setConfirmation(false)
+                }}>
+                  <option value="">{t('All')}</option>
+                  {Object.entries(riskNames).map(([value, name]) => <option key={value} value={value}>{t(name)}</option>)}
+                </select>
+              </label>
+              <label>{t('Sort incidents')}{' '}
+                <select value={order} disabled={busy} onChange={(event) => {
+                  setOrder(event.target.value as Order); setOffset(0); setSelected(null); setConfirmation(false)
+                }}>
+                  <option value="priority">{t('Priority first')}</option>
+                  <option value="updated">{t('Recently updated')}</option>
                 </select>
               </label>
             </div>
