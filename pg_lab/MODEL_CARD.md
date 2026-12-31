@@ -25,3 +25,13 @@ are an independent recent campaign-separated corpus, a real Arabic message set
 with documented lawful provenance, per-channel error analysis and a calibrated
 policy on separate validation data. Production integration needs a security
 review, latency budgets and complete application tests.
+
+## Phase 5.5 experimental Arabic contrast models (separate from Phase 3)
+
+[Model protocol and results](PHASE55.md) describe train-only character TF-IDF
+and a hybrid word/character + deterministic evidence logistic classifier. The
+predeclared hybrid is not automatically selected by test results. Scores are
+uncalibrated. Pair/stratum metrics are on authored hypothetical scenarios, not
+real dialect classification, and the hybrid has excessive synthetic binary
+false positives. Neither model is exported, enabled, or approved. Native
+post-freeze holdout and independent calibration are still required.

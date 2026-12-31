@@ -40,8 +40,9 @@ jobs:
           .venv-lab/bin/pip check
       - name: Run synthetic lab checks with real deterministic engine
         run: |
-          .venv-lab/bin/python -m unittest pg_lab.checks pg_lab.shadow_checks pg_lab.phase4_checks pg_lab.phase41_checks pg_lab.phase42_checks pg_lab.phase54_checks -v
+          .venv-lab/bin/python -m unittest pg_lab.checks pg_lab.shadow_checks pg_lab.phase4_checks pg_lab.phase41_checks pg_lab.phase42_checks pg_lab.phase54_checks pg_lab.phase55_checks -v
           .venv-lab/bin/python -m pg_lab --output "$RUNNER_TEMP/fixture.json"
+          .venv-lab/bin/python -m pg_lab.arabic_phase55 --report "$RUNNER_TEMP/phase55-arabic.json"
       - name: Train and verify numeric export on synthetic fixtures only
         run: |
           .venv-lab/bin/python -m pg_lab.candidate --fixture --artifact "$RUNNER_TEMP/fixture.model.json" --report "$RUNNER_TEMP/candidate.json"

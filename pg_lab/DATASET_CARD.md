@@ -46,3 +46,15 @@ preserved. There were no exact conflicting groups in the retained cohort.
 The redaction removes structural URL and number evidence useful to the original
 engine. All systems receive precisely the same redacted inputs. Do not
 interpret the baseline score as that engine's unredacted operational performance.
+
+## Phase 5.5 synthetic Arabic contrast fixture (separate cohort)
+
+[arabic_phase55.tsv](arabic_phase55.tsv) contains 160 authored scenario descriptions,
+80 benign and 80 harmful-intent labels, with four authored language registers
+and 20 families (10 train / 4 validation / 6 test). Each family contains one
+positive/negative contrast per register. No real communications, users, domains,
+or credentials are included. Labels are constructed intent, not reviewed native
+SMS. Normalized duplicate and near-template checks are heuristic. The same author
+constructed the training and test scenarios; lexical shortcuts and small-sample
+bias remain. See [the protocol](PHASE55.md) for the separate approved native
+holdout intake. No native dataset is included or claimed.

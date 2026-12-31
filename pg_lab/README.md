@@ -88,3 +88,10 @@ See [PHASE54.md](PHASE54.md) for the fail-closed offline assurance CLI, pinned
 historical calibration evidence, synthetic explanation-fidelity checks and
 aggregate outcome-shift monitoring. [Published aggregate snapshot](results/phase54_assurance.json).
 No production activation; release remains **HOLD**.
+
+## Phase 5.5 — Arabic validation and research closeout
+
+See [PHASE55.md](PHASE55.md) for the fixed Arabic family-held-out contrast
+benchmark, character/hybrid ablation, selective triage, and prospective native
+holdout protocol. [Aggregate report](results/phase55_arabic.json).
+Implementation complete offline; native evidence and release remain **HOLD**.

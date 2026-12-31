@@ -290,7 +290,9 @@ Details: [docs/DATABASE.md](docs/DATABASE.md) (architecture, schema, ER diagram,
 ### Accounts and sign-in
 
 
-**Optional SOC workflow (Phase 5.1):** escalate owned analyses to a metadata-only incident queue, claim/release cases, record a human disposition and view the versioned timeline. See [SOC setup, access matrix and tests](docs/SOC_INCIDENTS.md). Disabled by default.
+**Optional SOC workflow (Phase 5.1–5.3):** escalate owned analyses to a metadata-only incident queue, claim/release cases, record a human disposition, inspect owner-scoped explanations and view scoped aggregate performance/review reports. See [SOC setup, access matrix and tests](docs/SOC_INCIDENTS.md). Disabled by default.
+
+**Offline ML research (Phase 5.4–5.5):** [model assurance](pg_lab/PHASE54.md), [Arabic contrast validation and final research disposition](pg_lab/PHASE55.md), and [reproducible aggregate results](pg_lab/results/phase55_arabic.json). Native independent evaluation remains outstanding; production model release **HOLD**. Neither new research model is connected to the live detector.
 
 Sign-in follows the history store unless `AUTH_ENABLED` says otherwise. Accounts live in PostgreSQL, so there is no sign-in with in-memory history.
 
